@@ -78,6 +78,7 @@
       this._drawGlowingReefCorals(ctx, state.time);
       this._drawBioMotes(ctx, state.time);
       this._drawAmbientBubbles(ctx, state.bubbles, state.time);
+      this._drawAutoclaveAssembly(ctx, state);
 
       // Draw active chamber scene behind title/pause/result overlays
       if (state.level) {
@@ -458,6 +459,436 @@
         ctx.arc(x, y, m.r * 0.72, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    _drawAutoclaveAssembly(ctx, state) {
+      const time = state.time;
+      const cx = WIDTH * 0.5;   // 640
+      const cy = 382;           // Vertical center of chamber bounds (96..668)
+      const leftNodeX = 250;
+      const rightNodeX = 1030;
+
+      // Compute dynamic pressure readout from current level state
+      const targetBar = state.level ? Number(state.level.targetPressure) || 2.1 : 2.1;
+      const doneCount = state.corals ? state.corals.filter((c) => c.sterilized).length : 0;
+      const totalCount = state.corals && state.corals.length ? state.corals.length : 1;
+      const chargeRatio = doneCount / totalCount;
+      const liveBar = targetBar * (0.68 + chargeRatio * 0.32) + Math.sin(time * 2.2) * 0.08;
+      const pressureNorm = Math.max(0.1, Math.min(1, liveBar / Math.max(targetBar * 1.15, 2.5)));
+
+      ctx.save();
+      // Slightly soften the assembly during active play so foreground corals/player pop cleanly
+      ctx.globalAlpha = state.mode === STATES.PLAYING ? 0.88 : 0.96;
+
+      // 1. Steam pipes (behind the vessel & rails)
+      this._drawSteamPipes(ctx, cx, cy, time, pressureNorm);
+
+      // 2. Connecting rails between both charged nodes and the central autoclave
+      this._drawConnectingRails(ctx, leftNodeX, rightNodeX, cx, cy, time, chargeRatio);
+
+      // 3. Left & Right Charged Nodes
+      this._drawChargedNode(ctx, leftNodeX, cy, 'NODE A', '#b06cff', '#3df5ff', time, 0.78 + chargeRatio * 0.22);
+      this._drawChargedNode(ctx, rightNodeX, cy, 'NODE B', '#2ae8c8', '#58b8ff', time + 1.4, 0.78 + chargeRatio * 0.22);
+
+      // 4. Central Autoclave Vessel
+      this._drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio);
+
+      // 5. Pressure Information Readout Panel
+      this._drawPressurePanel(ctx, cx, 558, liveBar, targetBar, pressureNorm, state.airlockOpen);
+
+      ctx.restore();
+    }
+
+    _drawSteamPipes(ctx, cx, cy, time, pressureNorm) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      const drawPipe = (pts) => {
+        // Outer dark casing
+        ctx.strokeStyle = '#0d2244';
+        ctx.lineWidth = 22;
+        ctx.beginPath();
+        pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+        ctx.stroke();
+
+        // Metallic sheen
+        ctx.strokeStyle = '#2d5c94';
+        ctx.lineWidth = 14;
+        ctx.stroke();
+
+        // Specular cyan highlight stripe
+        ctx.strokeStyle = 'rgba(130, 232, 255, 0.42)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      };
+
+      // Top feed pipes descending from chamber ceiling into autoclave dome
+      drawPipe([[cx - 190, BOUNDS.top], [cx - 190, cy - 150], [cx - 88, cy - 150], [cx - 88, cy - 115]]);
+      drawPipe([[cx + 190, BOUNDS.top], [cx + 190, cy - 150], [cx + 88, cy - 150], [cx + 88, cy - 115]]);
+
+      // Bottom exhaust pipes extending out symmetrically
+      drawPipe([[cx - 112, cy + 78], [cx - 185, cy + 78], [cx - 185, cy + 128], [cx - 265, cy + 128]]);
+      drawPipe([[cx + 112, cy + 78], [cx + 185, cy + 78], [cx + 185, cy + 128], [cx + 265, cy + 128]]);
+
+      // Pipe collar flanges
+      const flanges = [
+        [cx - 190, BOUNDS.top + 34, true],
+        [cx + 190, BOUNDS.top + 34, true],
+        [cx - 140, cy - 150, false],
+        [cx + 140, cy - 150, false],
+        [cx - 235, cy + 128, false],
+        [cx + 235, cy + 128, false],
+      ];
+      flanges.forEach(([fx, fy, horiz]) => {
+        ctx.fillStyle = '#193a6b';
+        ctx.strokeStyle = '#6fd4ff';
+        ctx.lineWidth = 2;
+        if (horiz) {
+          this._roundRect(ctx, fx - 16, fy - 5, 32, 10, 3);
+        } else {
+          this._roundRect(ctx, fx - 5, fy - 16, 10, 32, 3);
+        }
+        ctx.fill();
+        ctx.stroke();
+      });
+
+      // Gentle animated steam wisps near top exhaust elbows
+      for (const side of [-1, 1]) {
+        const vx = cx + side * 190;
+        const vy = cy - 164;
+        for (let i = 0; i < 3; i++) {
+          const p = (time * (0.55 + pressureNorm * 0.3) + i * 0.33 + (side > 0 ? 0.2 : 0)) % 1;
+          const sx = vx + side * p * 18 + Math.sin(time * 3 + i) * 4;
+          const sy = vy - p * 34;
+          ctx.fillStyle = `rgba(215, 248, 255, ${(1 - p) * 0.26})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 5 + p * 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawConnectingRails(ctx, leftX, rightX, cx, cy, time, chargeRatio) {
+      ctx.save();
+      const railSegments = [
+        { x1: leftX + 46, x2: cx - 114, dir: 1, color: '#b06cff', glow: '#3df5ff' },
+        { x1: cx + 114, x2: rightX - 46, dir: -1, color: '#2ae8c8', glow: '#58b8ff' },
+      ];
+
+      for (const seg of railSegments) {
+        const len = seg.x2 - seg.x1;
+
+        // Backing energy conduit glow
+        const halo = ctx.createLinearGradient(seg.x1, cy, seg.x2, cy);
+        halo.addColorStop(0, 'rgba(61, 245, 255, 0.08)');
+        halo.addColorStop(0.5, 'rgba(176, 108, 255, 0.16)');
+        halo.addColorStop(1, 'rgba(42, 232, 200, 0.08)');
+        ctx.fillStyle = halo;
+        ctx.fillRect(seg.x1, cy - 26, len, 52);
+
+        // Dual metallic rail bars
+        for (const offsetY of [-16, 16]) {
+          ctx.fillStyle = '#122c55';
+          ctx.strokeStyle = '#6ec8ff';
+          ctx.lineWidth = 2;
+          ctx.fillRect(seg.x1, cy + offsetY - 4, len, 8);
+          ctx.strokeRect(seg.x1, cy + offsetY - 4, len, 8);
+        }
+
+        // Cross-tie brackets
+        const ties = 5;
+        for (let i = 1; i < ties; i++) {
+          const tx = seg.x1 + (len / ties) * i;
+          ctx.fillStyle = '#1c3e73';
+          ctx.fillRect(tx - 3, cy - 20, 6, 40);
+        }
+
+        // Animated flowing energy pulses along center rail line
+        ctx.strokeStyle = seg.glow;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([16, 22]);
+        ctx.lineDashOffset = -seg.dir * time * (48 + chargeRatio * 36);
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, cy);
+        ctx.lineTo(seg.x2, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing travelling energy orb
+        const p = (time * 0.65) % 1;
+        const orbX = seg.dir > 0 ? seg.x1 + p * len : seg.x2 - p * len;
+        ctx.fillStyle = seg.color;
+        ctx.beginPath();
+        ctx.arc(orbX, cy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(orbX, cy, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawChargedNode(ctx, x, y, label, primaryColor, secondaryColor, time, charge) {
+      ctx.save();
+      ctx.translate(x, y);
+      const pulse = 0.85 + Math.sin(time * 3.0) * 0.15;
+
+      // Outer bioluminescent aura
+      const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, 82);
+      aura.addColorStop(0, primaryColor + '66');
+      aura.addColorStop(0.55, secondaryColor + '22');
+      aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 82, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Base metallic housing
+      ctx.fillStyle = '#0c1f42';
+      ctx.strokeStyle = secondaryColor;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rotating inner coil ring
+      ctx.save();
+      ctx.rotate(time * 0.9);
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.arc(0, 0, 32, -0.45, 0.45);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Charge arc indicator
+      ctx.strokeStyle = '#d9faff';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 49, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, charge));
+      ctx.stroke();
+
+      // Glowing plasma core
+      const core = ctx.createRadialGradient(-4, -4, 2, 0, 0, 22 * pulse);
+      core.addColorStop(0, '#ffffff');
+      core.addColorStop(0.42, secondaryColor);
+      core.addColorStop(1, primaryColor);
+      ctx.fillStyle = core;
+      ctx.beginPath();
+      ctx.arc(0, 0, 20 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Node label badge
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 12px Consolas, monospace';
+      ctx.fillStyle = secondaryColor;
+      ctx.fillText(label, 0, 68);
+      ctx.font = '11px Consolas, monospace';
+      ctx.fillStyle = '#eaf9ff';
+      ctx.fillText(`${Math.round(charge * 100)}% CHARGED`, 0, 84);
+
+      ctx.restore();
+    }
+
+    _drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio) {
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Ambient backlight behind the vessel
+      const backGlow = ctx.createRadialGradient(0, 0, 40, 0, 0, 175);
+      backGlow.addColorStop(0, 'rgba(61, 245, 255, 0.28)');
+      backGlow.addColorStop(0.55, 'rgba(176, 108, 255, 0.16)');
+      backGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = backGlow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 175, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Main pressurized vessel silhouette
+      const bodyGrad = ctx.createLinearGradient(-112, 0, 112, 0);
+      bodyGrad.addColorStop(0, '#0f2750');
+      bodyGrad.addColorStop(0.28, '#1f497d');
+      bodyGrad.addColorStop(0.5, '#2b67a0');
+      bodyGrad.addColorStop(0.75, '#193d6c');
+      bodyGrad.addColorStop(1, '#0b1e3f');
+
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = '#6fd4ff';
+      ctx.lineWidth = 3.5;
+      this._roundRect(ctx, -108, -118, 216, 236, 42);
+      ctx.fill();
+      ctx.stroke();
+
+      // Heavy reinforcement bands & bolts
+      [-68, 68].forEach((by) => {
+        ctx.fillStyle = '#0c2042';
+        ctx.fillRect(-108, by - 7, 216, 14);
+        ctx.strokeStyle = '#58b8ff';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(-108, by - 7, 216, 14);
+        for (let bx = -84; bx <= 84; bx += 28) {
+          ctx.fillStyle = '#9be2ff';
+          ctx.beginPath();
+          ctx.arc(bx, by, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      // Top safety valve cap
+      ctx.fillStyle = '#183a69';
+      ctx.strokeStyle = '#3df5ff';
+      ctx.lineWidth = 2.5;
+      this._roundRect(ctx, -28, -138, 56, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#b06cff';
+      this._roundRect(ctx, -40, -148, 80, 10, 5);
+      ctx.fill();
+
+      // Central pressurized core porthole
+      const portGrad = ctx.createRadialGradient(0, 6, 6, 0, 12, 56);
+      portGrad.addColorStop(0, '#e8ffff');
+      portGrad.addColorStop(0.32, '#3df5ff');
+      portGrad.addColorStop(0.7, '#5a3ec9');
+      portGrad.addColorStop(1, '#091533');
+      ctx.fillStyle = portGrad;
+      ctx.beginPath();
+      ctx.arc(0, 12, 52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating inner energy rings inside porthole
+      ctx.save();
+      ctx.translate(0, 12);
+      ctx.rotate(time * (1.1 + chargeRatio * 0.9));
+      ctx.strokeStyle = 'rgba(220, 255, 255, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.rotate(-time * 2.2);
+      ctx.strokeStyle = 'rgba(176, 108, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Porthole metallic rim
+      ctx.strokeStyle = '#9be2ff';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 12, 53, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Analog pressure dial mounted above the porthole
+      ctx.save();
+      ctx.translate(0, -68);
+      ctx.fillStyle = '#07142e';
+      ctx.strokeStyle = '#6fd4ff';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Gauge arc zones (turquoise -> cyan -> purple)
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#2ae8c8';
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, Math.PI * 0.8, Math.PI * 1.35);
+      ctx.stroke();
+      ctx.strokeStyle = '#b06cff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, Math.PI * 1.35, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.strokeStyle = '#ff5286';
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, Math.PI * 1.85, Math.PI * 2.2);
+      ctx.stroke();
+
+      // Animated pressure needle
+      const needleAngle = Math.PI * 0.8 + pressureNorm * Math.PI * 1.4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(needleAngle) * 16, Math.sin(needleAngle) * 16);
+      ctx.stroke();
+      ctx.fillStyle = '#3df5ff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Side clamp latches
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = '#183663';
+        ctx.strokeStyle = '#58b8ff';
+        ctx.lineWidth = 2;
+        this._roundRect(ctx, side > 0 ? 102 : -118, -22, 16, 44, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    _drawPressurePanel(ctx, cx, cy, liveBar, targetBar, pressureNorm, airlockOpen) {
+      ctx.save();
+      const pw = 368;
+      const ph = 54;
+      const px = cx - pw * 0.5;
+      const py = cy - ph * 0.5;
+
+      ctx.fillStyle = 'rgba(7, 20, 52, 0.88)';
+      ctx.strokeStyle = airlockOpen ? '#2ae8c8' : '#58b8ff';
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, px, py, pw, ph, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Left: numeric pressure readout
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 10px Consolas, monospace';
+      ctx.fillStyle = '#89b4d9';
+      ctx.fillText('CHAMBER PRESSURE', px + 14, py + 17);
+      ctx.font = 'bold 19px Consolas, monospace';
+      ctx.fillStyle = '#3df5ff';
+      ctx.fillText(`${liveBar.toFixed(2)} / ${targetBar.toFixed(1)} BAR`, px + 14, py + 41);
+
+      // Right: status badge & horizontal pressure bar
+      const barX = px + 204;
+      const barY = py + 28;
+      const barW = 148;
+      const barH = 12;
+
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 10px Consolas, monospace';
+      ctx.fillStyle = airlockOpen ? '#2ae8c8' : '#b06cff';
+      ctx.fillText(airlockOpen ? 'SEAL: READY' : 'SEAL: PRESSURIZED', px + pw - 14, py + 17);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      this._roundRect(ctx, barX, barY, barW, barH, 6);
+      ctx.fill();
+
+      const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      barGrad.addColorStop(0, '#2ae8c8');
+      barGrad.addColorStop(0.55, '#3df5ff');
+      barGrad.addColorStop(1, '#b06cff');
+      ctx.fillStyle = barGrad;
+      this._roundRect(ctx, barX, barY, Math.max(12, barW * pressureNorm), barH, 6);
+      ctx.fill();
+
       ctx.restore();
     }
 
