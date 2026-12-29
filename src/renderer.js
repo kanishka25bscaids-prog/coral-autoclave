@@ -73,7 +73,7 @@
       this._drawWaterSurface(ctx, state.time);
       this._drawCaustics(ctx, state.time, state.level);
       if (state.level && state.level.id >= 2) {
-        this._drawOceanCurrents(ctx, state.time);
+        this._drawOceanCurrents(ctx, state.time, state.oceanCurrent);
       }
       this._drawRhythmStagePulse(ctx, state.time);
       this._drawReefSilhouettes(ctx, state.time, state.level);
@@ -262,7 +262,9 @@
       ctx.restore();
     }
 
-    _drawOceanCurrents(ctx, time) {
+    _drawOceanCurrents(ctx, time, current) {
+      const active = current && current.active;
+      const dir = current ? current.direction : 1;
       ctx.save();
       ctx.beginPath();
       ctx.rect(BOUNDS.left, BOUNDS.top, BOUNDS.right - BOUNDS.left, BOUNDS.bottom - BOUNDS.top);
@@ -270,10 +272,10 @@
 
       // Sweeping glowing underwater current ribbons
       const streams = [
-        { y: 215, amp: 24, freq: 0.0055, speed: 1.15, color: 'rgba(61, 245, 255, 0.18)', width: 10 },
-        { y: 315, amp: 32, freq: 0.0042, speed: -0.85, color: 'rgba(176, 108, 255, 0.16)', width: 14 },
-        { y: 455, amp: 28, freq: 0.0050, speed: 1.0, color: 'rgba(42, 232, 200, 0.16)', width: 12 },
-        { y: 545, amp: 20, freq: 0.0062, speed: -1.25, color: 'rgba(100, 170, 255, 0.14)', width: 8 },
+        { y: 215, amp: 24, freq: 0.0055, speed: active ? dir * 2.1 : 1.15, color: active ? 'rgba(61, 245, 255, 0.32)' : 'rgba(61, 245, 255, 0.18)', width: active ? 12 : 10 },
+        { y: 315, amp: 32, freq: 0.0042, speed: active ? dir * 1.8 : -0.85, color: active ? 'rgba(42, 232, 200, 0.28)' : 'rgba(176, 108, 255, 0.16)', width: active ? 15 : 14 },
+        { y: 455, amp: 28, freq: 0.0050, speed: active ? dir * 2.0 : 1.0, color: active ? 'rgba(61, 245, 255, 0.28)' : 'rgba(42, 232, 200, 0.16)', width: active ? 13 : 12 },
+        { y: 545, amp: 20, freq: 0.0062, speed: active ? dir * 2.3 : -1.25, color: active ? 'rgba(176, 108, 255, 0.26)' : 'rgba(100, 170, 255, 0.14)', width: active ? 10 : 8 },
       ];
 
       for (const s of streams) {
@@ -281,7 +283,7 @@
         ctx.lineWidth = s.width;
         ctx.lineCap = 'round';
         ctx.setLineDash([70, 48]);
-        ctx.lineDashOffset = -time * 55 * Math.sign(s.speed);
+        ctx.lineDashOffset = -time * (active ? 110 : 55) * Math.sign(s.speed);
         ctx.beginPath();
         for (let x = BOUNDS.left - 20; x <= BOUNDS.right + 20; x += 28) {
           const y = s.y + Math.sin(x * s.freq + time * s.speed) * s.amp;
@@ -291,6 +293,22 @@
         ctx.stroke();
       }
       ctx.setLineDash([]);
+
+      // Active current indicator badge
+      if (active) {
+        const bx = BOUNDS.right - 166;
+        const by = BOUNDS.top + 16;
+        ctx.fillStyle = 'rgba(7, 20, 52, 0.88)';
+        ctx.strokeStyle = '#3df5ff';
+        ctx.lineWidth = 2;
+        this._roundRect(ctx, bx, by, 150, 28, 8);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px Consolas, monospace';
+        ctx.fillStyle = '#3df5ff';
+        ctx.fillText(dir > 0 ? 'CURRENT ACTIVE →' : '← CURRENT ACTIVE', bx + 75, by + 18);
+      }
       ctx.restore();
     }
 

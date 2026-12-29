@@ -74,6 +74,9 @@
 
         // Individual sealed trays with their own safe pressure bands
         sealedTrays: [],
+
+        // Dynamic ocean current state (Level 2+)
+        oceanCurrent: { active: false, direction: 1, strength: 0, timer: 0 },
       };
 
       this._seedBubbles();
@@ -158,6 +161,7 @@
       this.state.phaseTimer = 0;
       this.state.phaseIndex = 0;
       this.state.activePhase = CA.CONFIG.RHYTHM.pressureSequences[0];
+      this.state.oceanCurrent = { active: false, direction: 1, strength: 0, timer: 0 };
 
       // Initialize the two interactive charged nodes on left & right rails
       this.state.chargeNodes = [
@@ -345,6 +349,7 @@
       this._updateWalls(dt);
       this._updateValves(dt);
       this._updateChargeNodes(dt);
+      this._updateOceanCurrent(dt);
       this._updateRhythmAndTray(dt);
       this._updateCorals(dt);
       this._updatePulses(dt);
@@ -575,6 +580,52 @@
       this._spawnBurst(node.x, node.y, 16, '#2ae8c8', 155);
       this._evaluateRhythmHit(node.x, node.y);
       this._spawnToast(node.x, node.y - 34, `${node.label} → ${targetRail.toUpperCase()} RAIL`, '#2ae8c8', 1.0);
+    }
+
+    _updateOceanCurrent(dt) {
+      const c = this.state.oceanCurrent;
+      if (!this.state.level || this.state.level.id < 2) {
+        c.active = false;
+        c.strength = 0;
+        return;
+      }
+
+      c.timer += dt;
+      // 14-second cycle: 8s calm, 6s active current switching direction each time
+      const cycle = c.timer % 14;
+      const wasActive = c.active;
+      c.active = cycle >= 8;
+      if (c.active && !wasActive) {
+        c.direction = Math.floor(c.timer / 14) % 2 === 0 ? 1 : -1;
+        this._spawnToast(
+          WIDTH * 0.5,
+          172,
+          c.direction > 0 ? 'OCEAN CURRENT → EAST' : '← OCEAN CURRENT WEST',
+          '#3df5ff',
+          1.4
+        );
+      }
+
+      const targetStrength = c.active ? 115 + (this.state.level.id - 2) * 20 : 0;
+      c.strength += (targetStrength - c.strength) * Math.min(1, dt * 3.5);
+
+      if (c.strength > 5) {
+        const push = c.direction * c.strength * dt;
+        // Gently push player bathysphere
+        if (this.state.player) {
+          this.state.player.vx += push * 1.45;
+        }
+        // Gently drift bubbles
+        for (const b of this.state.bubbles) {
+          b.x += push * 0.55;
+          if (b.x > BOUNDS.right) b.x = BOUNDS.left;
+          if (b.x < BOUNDS.left) b.x = BOUNDS.right;
+        }
+        // Subtle drift on floating particles
+        for (const pt of this.state.particles) {
+          pt.x += push * 0.7;
+        }
+      }
     }
 
     _updateRhythmAndTray(dt) {
