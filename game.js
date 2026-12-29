@@ -251,12 +251,21 @@
         });
       }
 
-      // Initialize 3 individual sealed trays with safe pressure bands
-      this.state.sealedTrays = [
-        { id: 'tray-a', label: 'TRAY A', minP: 30, maxP: 55, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
-        { id: 'tray-b', label: 'TRAY B', minP: 45, maxP: 70, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
-        { id: 'tray-c', label: 'TRAY C', minP: 55, maxP: 80, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
-      ];
+      // Initialize individual sealed trays with distinct safe pressure bands & requirements
+      if (def.id >= 2) {
+        this.state.sealedTrays = [
+          { id: 'tray-a', label: 'BIO-A', minP: 30, maxP: 50, rateMul: 1.05, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+          { id: 'tray-b', label: 'BIO-B', minP: 42, maxP: 62, rateMul: 0.95, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+          { id: 'tray-c', label: 'BIO-C', minP: 52, maxP: 72, rateMul: 0.90, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+          { id: 'tray-d', label: 'CORE-D', minP: 60, maxP: 80, rateMul: 0.80, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+        ];
+      } else {
+        this.state.sealedTrays = [
+          { id: 'tray-a', label: 'TRAY A', minP: 30, maxP: 55, rateMul: 1.15, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+          { id: 'tray-b', label: 'TRAY B', minP: 45, maxP: 70, rateMul: 1.05, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+          { id: 'tray-c', label: 'TRAY C', minP: 55, maxP: 80, rateMul: 0.95, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+        ];
+      }
 
       if (typeof def.onStart === 'function') {
         def.onStart(this.state);
@@ -821,7 +830,7 @@
         const inTrayBand = p >= tray.minP && p <= tray.maxP;
         if (inTrayBand) {
           tray.status = 'sterilizing';
-          const rate = (R.trayRateInZone * 1.15 + trayBoost) * comboBonus * accuracyFactor;
+          const rate = (R.trayRateInZone * (tray.rateMul || 1.0) + trayBoost) * comboBonus * accuracyFactor;
           tray.progress = Math.min(100, tray.progress + rate * dt);
           if (tray.progress >= 100) {
             tray.status = 'complete';
