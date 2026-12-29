@@ -77,6 +77,9 @@
 
         // Dynamic ocean current state (Level 2+)
         oceanCurrent: { active: false, direction: 1, strength: 0, timer: 0 },
+
+        // Animated calcifying tide barriers (Level 2+)
+        tideBarriers: [],
       };
 
       this._seedBubbles();
@@ -162,6 +165,38 @@
       this.state.phaseIndex = 0;
       this.state.activePhase = CA.CONFIG.RHYTHM.pressureSequences[0];
       this.state.oceanCurrent = { active: false, direction: 1, strength: 0, timer: 0 };
+
+      // Initialize moving calcifying tide barriers on Level 2+
+      if (def.id >= 2) {
+        this.state.tideBarriers = [
+          {
+            id: 'tb-1',
+            pattern: 'sweep_lr',
+            period: 12,
+            phase: 0,
+            warnLead: 2.2,
+            y: 330,
+            h: 44,
+            w: 190,
+            x: -200,
+            state: 'idle', // 'idle' | 'warn' | 'active'
+          },
+          {
+            id: 'tb-2',
+            pattern: 'sweep_ud',
+            period: 14,
+            phase: 5,
+            warnLead: 2.2,
+            x: 780,
+            w: 38,
+            h: 170,
+            y: -200,
+            state: 'idle',
+          },
+        ];
+      } else {
+        this.state.tideBarriers = [];
+      }
 
       // Initialize the two interactive charged nodes on left & right rails
       this.state.chargeNodes = [
@@ -350,6 +385,7 @@
       this._updateValves(dt);
       this._updateChargeNodes(dt);
       this._updateOceanCurrent(dt);
+      this._updateTideBarriers(dt);
       this._updateRhythmAndTray(dt);
       this._updateCorals(dt);
       this._updatePulses(dt);
@@ -624,6 +660,33 @@
         // Subtle drift on floating particles
         for (const pt of this.state.particles) {
           pt.x += push * 0.7;
+        }
+      }
+    }
+
+    _updateTideBarriers(dt) {
+      const p = this.state.player;
+      for (const b of this.state.tideBarriers || []) {
+        const t = (this.state.time + b.phase) % b.period;
+        const activeDur = 4.6;
+        if (t < activeDur) {
+          b.state = 'active';
+          const prog = t / activeDur;
+          if (b.pattern === 'sweep_lr') {
+            b.x = BOUNDS.left - b.w + prog * (BOUNDS.right - BOUNDS.left + b.w * 2);
+          } else {
+            b.y = BOUNDS.top - b.h + prog * (BOUNDS.bottom - BOUNDS.top + b.h * 2);
+          }
+
+          // Player collision damages hull & nudges pressure
+          if (p && p.x + p.radius > b.x && p.x - p.radius < b.x + b.w && p.y + p.radius > b.y && p.y - p.radius < b.y + b.h) {
+            this._damagePlayer('Struck by a calcifying tide barrier!');
+            this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 8 * dt * 10);
+          }
+        } else if (t > b.period - b.warnLead) {
+          b.state = 'warn';
+        } else {
+          b.state = 'idle';
         }
       }
     }

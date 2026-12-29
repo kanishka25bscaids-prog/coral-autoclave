@@ -88,6 +88,7 @@
         this._drawConduitLinks(ctx, state);
         this._drawAirlock(ctx, state.exit, state.airlockOpen, state.time);
         this._drawWalls(ctx, state.walls, state.time);
+        this._drawTideBarriers(ctx, state.tideBarriers, state.time);
         this._drawVents(ctx, state.vents, state.time);
         this._drawValves(ctx, state.valves, state.time);
         this._drawCorals(ctx, state.corals, state.time);
@@ -1319,6 +1320,72 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = isOpen ? COLORS.teal : COLORS.textMuted;
       ctx.fillText(isOpen ? 'AIRLOCK OPEN' : 'LOCKED', 0, exit.radius + 22);
+      ctx.restore();
+    }
+
+    _drawTideBarriers(ctx, barriers, time) {
+      if (!barriers || barriers.length === 0) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(BOUNDS.left, BOUNDS.top, BOUNDS.right - BOUNDS.left, BOUNDS.bottom - BOUNDS.top);
+      ctx.clip();
+
+      for (const b of barriers) {
+        if (b.state === 'idle') continue;
+
+        if (b.state === 'warn') {
+          const blink = 0.14 + Math.abs(Math.sin(time * 12)) * 0.2;
+          ctx.fillStyle = `rgba(255, 82, 134, ${blink})`;
+          ctx.strokeStyle = 'rgba(255, 110, 199, 0.72)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 8]);
+          if (b.pattern === 'sweep_lr') {
+            ctx.fillRect(BOUNDS.left, b.y, BOUNDS.right - BOUNDS.left, b.h);
+            ctx.strokeRect(BOUNDS.left, b.y, BOUNDS.right - BOUNDS.left, b.h);
+            ctx.setLineDash([]);
+            ctx.font = 'bold 11px Consolas, monospace';
+            ctx.fillStyle = '#ff7aa4';
+            ctx.textAlign = 'left';
+            ctx.fillText('⚠ TIDE BARRIER APPROACHING →', BOUNDS.left + 16, b.y + b.h * 0.5 + 4);
+          } else {
+            ctx.fillRect(b.x, BOUNDS.top, b.w, BOUNDS.bottom - BOUNDS.top);
+            ctx.strokeRect(b.x, BOUNDS.top, b.w, BOUNDS.bottom - BOUNDS.top);
+            ctx.setLineDash([]);
+            ctx.font = 'bold 11px Consolas, monospace';
+            ctx.fillStyle = '#ff7aa4';
+            ctx.textAlign = 'center';
+            ctx.fillText('⚠ BARRIER', b.x + b.w * 0.5, BOUNDS.top + 28);
+          }
+          continue;
+        }
+
+        // Active calcifying coral-mineral barrier
+        const grad = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
+        grad.addColorStop(0, '#4f2f9e');
+        grad.addColorStop(0.5, '#b06cff');
+        grad.addColorStop(1, '#3df5ff');
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = '#e8ffff';
+        ctx.lineWidth = 2.5;
+        this._roundRect(ctx, b.x, b.y, b.w, b.h, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Calcified ridge texture lines
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+        ctx.lineWidth = 1.5;
+        for (let i = 16; i < Math.max(b.w, b.h) - 12; i += 24) {
+          ctx.beginPath();
+          if (b.pattern === 'sweep_lr') {
+            ctx.moveTo(b.x + i, b.y + 6);
+            ctx.lineTo(b.x + i + 8, b.y + b.h - 6);
+          } else {
+            ctx.moveTo(b.x + 6, b.y + i);
+            ctx.lineTo(b.x + b.w - 6, b.y + i + 8);
+          }
+          ctx.stroke();
+        }
+      }
       ctx.restore();
     }
 
