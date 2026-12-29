@@ -24,7 +24,10 @@
     ],
 
     valves: [
-      { id: 'v-relief', x: 505, y: 565, targetId: 'vent-mid' },
+      { id: 'v-intake-a', x: 380, y: 240, role: 'intake', targetId: 'vent-mid' },
+      { id: 'v-relief-a', x: 505, y: 565, role: 'relief' },
+      { id: 'v-stab-a', x: 640, y: 215, role: 'stabilizer' },
+      { id: 'v-relief-b', x: 900, y: 240, role: 'relief' },
     ],
 
     corals: [

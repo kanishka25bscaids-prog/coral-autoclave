@@ -1115,9 +1115,14 @@
       ctx.fillText(`PRESSURE: ${Math.round(p)}%`, barX, py + 16);
 
       ctx.textAlign = 'right';
+      const phaseName = state.activePhase ? state.activePhase.name : 'NORMAL';
       ctx.fillStyle = inSafe ? '#2ae8c8' : '#ff5286';
       ctx.fillText(
-        inSafe ? `SAFE ZONE (${R.minSafePressure}–${R.maxSafePressure}%)` : p < R.minSafePressure ? 'LOW PRESSURE!' : 'OVERPRESSURE!',
+        inSafe
+          ? `SAFE • ${phaseName}`
+          : p < R.minSafePressure
+          ? `LOW DANGER • ${phaseName}`
+          : `HIGH DANGER • ${phaseName}`,
         px + pw - 14,
         py + 16
       );

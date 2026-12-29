@@ -155,6 +155,9 @@
       this.state.hitCount = 0;
       this.state.missCount = 0;
       this.state.targetFlash = 0;
+      this.state.phaseTimer = 0;
+      this.state.phaseIndex = 0;
+      this.state.activePhase = CA.CONFIG.RHYTHM.pressureSequences[0];
 
       // Initialize the two interactive charged nodes on left & right rails
       this.state.chargeNodes = [
@@ -587,8 +590,21 @@
         this.state.targetFlash = Math.max(0, this.state.targetFlash - dt);
       }
 
-      // Natural chamber pressure decay + individual valve role contributions
-      let netRate = -R.naturalBleedRate;
+      // Cycle changing pressure sequences every 12 seconds on Level 2+
+      const seq = R.pressureSequences;
+      if (this.state.level && this.state.level.id >= 2 && seq && seq.length > 0) {
+        this.state.phaseTimer += dt;
+        if (this.state.phaseTimer >= 12) {
+          this.state.phaseTimer = 0;
+          this.state.phaseIndex = (this.state.phaseIndex + 1) % seq.length;
+          this.state.activePhase = seq[this.state.phaseIndex];
+          this._spawnToast(WIDTH * 0.5, 198, `PRESSURE PHASE: ${this.state.activePhase.name}`, this.state.activePhase.color, 1.8);
+        }
+      }
+
+      // Natural chamber pressure decay + sequence drift + individual valve role contributions
+      const seqDrift = this.state.activePhase ? this.state.activePhase.drift : 0;
+      let netRate = -R.naturalBleedRate + seqDrift;
       let trayBoost = 0;
       for (const v of this.state.valves) {
         if (v.pressure <= 0.02) continue;
@@ -695,6 +711,9 @@
 
     _evaluateRhythmHit(x, y) {
       const R = CA.CONFIG.RHYTHM;
+      const tightness = Math.min(0.055, this.state.levelIndex * 0.014);
+      const perfectWin = Math.max(0.09, R.perfectWindow - tightness);
+      const goodWin = Math.max(0.18, R.goodWindow - tightness);
       let bestIdx = -1;
       let bestDist = Infinity;
       for (let i = 0; i < this.state.patternBeats.length; i++) {
@@ -708,7 +727,7 @@
       }
 
       this.state.targetFlash = 0.35;
-      if (bestIdx !== -1 && bestDist <= R.perfectWindow) {
+      if (bestIdx !== -1 && bestDist <= perfectWin) {
         this.state.hitNotes.add(bestIdx);
         this.state.hitCount += 1;
         this.state.combo += 1;
@@ -719,7 +738,7 @@
         this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 10);
         this.state.trayProgress = Math.min(100, this.state.trayProgress + 7);
         this._spawnToast(x, y - 52, this.state.lastJudge, '#3df5ff', 0.95);
-      } else if (bestIdx !== -1 && bestDist <= R.goodWindow) {
+      } else if (bestIdx !== -1 && bestDist <= goodWin) {
         this.state.hitNotes.add(bestIdx);
         this.state.hitCount += 1;
         this.state.combo += 1;

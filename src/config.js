@@ -60,6 +60,12 @@
       naturalBleedRate: 5.5, // % pressure decay per second
       trayRateInZone: 6.8,   // % sterilization per second while in safe band
       measureBeats: 4,       // 4-beat repeating bar
+      pressureSequences: [
+        { name: 'NORMAL', drift: 0, color: '#2ae8c8' },
+        { name: 'SURGE ▲', drift: 4.5, color: '#ff5286' },
+        { name: 'DROP ▼', drift: -4.2, color: '#58b8ff' },
+        { name: 'PEAK ▲▲', drift: 6.5, color: '#b06cff' },
+      ],
       patterns: [
         { name: 'STEADY PULSE', beats: [0, 1, 2, 3] },
         { name: 'DOUBLE SURGE', beats: [0, 0.5, 1.5, 2, 3] },
