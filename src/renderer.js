@@ -1127,14 +1127,63 @@
         ctx.save();
         ctx.translate(v.x, v.y);
 
-        const glow = v.activated ? 'rgba(77, 232, 209, 0.32)' : 'rgba(255, 184, 92, 0.25)';
-        ctx.fillStyle = glow;
+        const activeScale = 1 + v.hoverAmount * 0.14 + Math.max(0, v.flashTimer) * 0.35;
+        ctx.scale(activeScale, activeScale);
+
+        // Outer ambient glow + hover/selection highlight ring
+        const glowColor = v.activated
+          ? `rgba(42, 232, 200, ${0.26 + v.hoverAmount * 0.22})`
+          : `rgba(176, 108, 255, ${0.22 + v.hoverAmount * 0.24})`;
+        ctx.fillStyle = glowColor;
         ctx.beginPath();
-        ctx.arc(0, 0, v.radius + 10 + Math.sin(time * 3) * 2, 0, Math.PI * 2);
+        ctx.arc(0, 0, v.radius + 12 + Math.sin(time * 3.2) * 2, 0, Math.PI * 2);
         ctx.fill();
 
+        if (v.selected || v.hover) {
+          ctx.strokeStyle = v.hover ? '#3df5ff' : 'rgba(155, 226, 255, 0.72)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 5]);
+          ctx.lineDashOffset = -time * 24;
+          ctx.beginPath();
+          ctx.arc(0, 0, v.radius + 13, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Interaction flash ring
+        if (v.flashTimer > 0) {
+          const p = 1 - Math.min(1, v.flashTimer / 0.35);
+          ctx.strokeStyle = `rgba(61, 245, 255, ${(1 - p) * 0.9})`;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, v.radius + 6 + p * 26, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Smooth circular pressure adjustment arc around valve
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, v.radius + 6, -Math.PI * 0.5, Math.PI * 1.5);
+        ctx.stroke();
+
+        if (v.pressure > 0.01) {
+          ctx.strokeStyle = v.pressure > 0.75 ? '#2ae8c8' : v.pressure > 0.35 ? '#3df5ff' : '#b06cff';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(0, 0, v.radius + 6, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * v.pressure);
+          ctx.stroke();
+        }
+
+        // Rotating valve wheel
         ctx.rotate(v.spin);
-        ctx.strokeStyle = v.activated ? COLORS.teal : COLORS.brassLight;
+        ctx.fillStyle = '#0d2244';
+        ctx.beginPath();
+        ctx.arc(0, 0, v.radius - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = v.activated ? COLORS.teal : v.hover ? '#3df5ff' : COLORS.brassLight;
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(0, 0, v.radius - 2, 0, Math.PI * 2);
@@ -1148,18 +1197,20 @@
           ctx.stroke();
         }
 
-        ctx.fillStyle = v.activated ? COLORS.teal : COLORS.amber;
+        ctx.fillStyle = v.activated ? COLORS.teal : COLORS.purple;
         ctx.beginPath();
-        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.restore();
 
+        // Status & percentage readout under valve
         ctx.save();
-        ctx.font = 'bold 10px Consolas, monospace';
         ctx.textAlign = 'center';
-        ctx.fillStyle = v.activated ? COLORS.teal : COLORS.amber;
-        ctx.fillText(v.activated ? 'OPEN' : 'VALVE', v.x, v.y + v.radius + 16);
+        ctx.font = 'bold 10px Consolas, monospace';
+        const pct = Math.round(v.pressure * 100);
+        ctx.fillStyle = v.activated ? COLORS.teal : v.selected || v.hover ? '#3df5ff' : COLORS.amber;
+        ctx.fillText(v.activated ? `OPEN ${pct}%` : `VALVE ${pct}%`, v.x, v.y + v.radius + 20);
         ctx.restore();
       }
     }
@@ -1405,12 +1456,15 @@
         ctx.fill();
       }
 
-      // Bottom chamber status rail
-      ctx.font = '12px Consolas, monospace';
-      ctx.fillStyle = COLORS.textMuted;
+      // Bottom chamber control instructions rail
+      ctx.font = 'bold 11px Consolas, monospace';
+      ctx.fillStyle = '#9be2ff';
       ctx.textAlign = 'left';
-      const briefing = state.level ? state.level.briefing : 'Pressurized Reef Sterilization Chamber';
-      ctx.fillText(`CHAMBER LOG // ${briefing}`, BOUNDS.left, HEIGHT - 20);
+      ctx.fillText(
+        'VALVES: [CLICK] Toggle  •  [SCROLL] Adjust  •  [E] Activate  •  [- / =] Pressure  •  [TAB] Next',
+        BOUNDS.left,
+        HEIGHT - 20
+      );
 
       ctx.textAlign = 'right';
       ctx.fillStyle = state.soundMuted ? COLORS.amber : COLORS.teal;

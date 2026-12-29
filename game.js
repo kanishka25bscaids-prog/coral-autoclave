@@ -321,10 +321,112 @@
 
     _updateValves(dt) {
       for (const v of this.state.valves) {
-        if (v.activated) {
-          v.spin += dt * 1.8;
-        }
+        // Smooth hover scale & flash ring decay
+        const targetHover = v.hover ? 1 : 0;
+        v.hoverAmount += (targetHover - v.hoverAmount) * Math.min(1, dt * 12);
+        v.flashTimer = Math.max(0, v.flashTimer - dt);
+
+        // Smooth pressure interpolation
+        const prevPressure = v.pressure;
+        v.pressure += (v.targetPressure - v.pressure) * Math.min(1, dt * 8);
+
+        // Spin valve wheel proportionally to pressure change + gentle ambient drift when open
+        const deltaSpin = (v.pressure - prevPressure) * Math.PI * 3.5;
+        v.spinVel += deltaSpin * 6 - v.spinVel * Math.min(1, dt * 6);
+        v.spin += deltaSpin + v.spinVel * dt + (v.activated ? dt * (0.4 + v.pressure * 1.6) : 0);
       }
+    }
+
+    _getValveAt(pt) {
+      return this.state.valves.find(
+        (v) => Math.hypot(pt.x - v.x, pt.y - v.y) <= v.radius + 16
+      ) || null;
+    }
+
+    _getSelectedValve() {
+      const valves = this.state.valves;
+      if (!valves || valves.length === 0) return null;
+      return valves.find((v) => v.selected) || valves[0];
+    }
+
+    _selectValve(target) {
+      for (const v of this.state.valves) {
+        v.selected = v === target;
+      }
+    }
+
+    _cycleValveSelection() {
+      const valves = this.state.valves;
+      if (!valves || valves.length === 0) return;
+      const curIdx = valves.findIndex((v) => v.selected);
+      const nextIdx = (curIdx + 1) % valves.length;
+      this._selectValve(valves[nextIdx]);
+      const v = valves[nextIdx];
+      v.flashTimer = 0.25;
+      this.sound.playClick();
+      this._spawnToast(v.x, v.y - 30, `SELECTED VALVE ${nextIdx + 1}`, '#9be2ff', 0.85);
+    }
+
+    _applyValveTarget(v, isOpen) {
+      const targetWall = this.state.walls.find((w) => w.id === v.targetId);
+      if (targetWall) {
+        targetWall.open = isOpen;
+      }
+      const targetVent = this.state.vents.find((vt) => vt.id === v.targetId);
+      if (targetVent) {
+        targetVent.disabled = isOpen;
+        if (isOpen) targetVent.state = 'idle';
+      }
+    }
+
+    _toggleValve(v) {
+      if (!v) return;
+      this._selectValve(v);
+      const firstOpen = !v.activated && v.pressure < 0.05;
+      v.activated = !v.activated;
+      v.targetPressure = v.activated ? Math.max(0.75, v.targetPressure || 1.0) : 0;
+      v.flashTimer = 0.35;
+      v.spinVel += v.activated ? 5.5 : -5.5;
+
+      if (firstOpen) {
+        this.state.score += SCORE.valveOpened;
+      }
+
+      this._applyValveTarget(v, v.activated);
+      this.sound.playValve();
+      this._spawnBurst(v.x, v.y, 18, v.activated ? COLORS.teal : COLORS.purple, 150);
+      this._flash(v.activated ? 'rgba(42, 232, 200, ALPHA)' : 'rgba(176, 108, 255, ALPHA)', 0.08);
+      this._spawnToast(
+        v.x,
+        v.y - 32,
+        v.activated ? `VALVE OPEN (${Math.round(v.targetPressure * 100)}%)` : 'VALVE CLOSED',
+        v.activated ? COLORS.teal : COLORS.purple,
+        1.15
+      );
+    }
+
+    _adjustValve(v, delta) {
+      if (!v) return;
+      this._selectValve(v);
+      const next = Math.max(0, Math.min(1, v.targetPressure + delta));
+      if (Math.abs(next - v.targetPressure) < 0.001) return;
+
+      const wasOpen = v.activated;
+      v.targetPressure = next;
+      v.activated = next >= 0.5;
+      v.flashTimer = 0.25;
+      v.spinVel += delta > 0 ? 4.2 : -4.2;
+
+      if (!wasOpen && v.activated) {
+        this.state.score += SCORE.valveOpened;
+        this._applyValveTarget(v, true);
+      } else if (wasOpen && !v.activated) {
+        this._applyValveTarget(v, false);
+      }
+
+      this.sound.playClick();
+      this._spawnBurst(v.x, v.y, 8, delta > 0 ? COLORS.cyan : COLORS.purple, 110);
+      this._spawnToast(v.x, v.y - 30, `PRESSURE ${Math.round(next * 100)}%`, COLORS.cyan, 0.85);
     }
 
     _updateCorals(dt) {
@@ -569,6 +671,15 @@
         if (this.state.mode === STATES.PLAYING) {
           if (evt.code === 'Space') {
             this._triggerPulse();
+          } else if (evt.code === 'KeyE') {
+            this._toggleValve(this._getSelectedValve());
+          } else if (evt.code === 'Tab') {
+            evt.preventDefault();
+            this._cycleValveSelection();
+          } else if (evt.code === 'Minus' || evt.code === 'BracketLeft') {
+            this._adjustValve(this._getSelectedValve(), -0.15);
+          } else if (evt.code === 'Equal' || evt.code === 'BracketRight') {
+            this._adjustValve(this._getSelectedValve(), 0.15);
           } else if (evt.code === 'KeyP' || evt.code === 'Escape') {
             this.state.mode = STATES.PAUSED;
             this._updateStatusBar();
@@ -605,7 +716,15 @@
           (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h
         );
         this.renderer.hoverButtonId = hit ? hit.id : null;
-        this.canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+
+        let hoveredValve = null;
+        if (this.state.mode === STATES.PLAYING) {
+          hoveredValve = this._getValveAt(pt);
+          for (const v of this.state.valves) {
+            v.hover = v === hoveredValve;
+          }
+        }
+        this.canvas.style.cursor = hit || hoveredValve ? 'pointer' : 'crosshair';
       });
 
       this.canvas.addEventListener('click', (evt) => {
@@ -616,9 +735,24 @@
         if (hit) {
           this._handleButtonAction(hit.id);
         } else if (this.state.mode === STATES.PLAYING) {
-          this._triggerPulse();
+          const valve = this._getValveAt(pt);
+          if (valve) {
+            this._toggleValve(valve);
+          } else {
+            this._triggerPulse();
+          }
         }
       });
+
+      this.canvas.addEventListener('wheel', (evt) => {
+        if (this.state.mode !== STATES.PLAYING) return;
+        const pt = this._canvasCoords(evt);
+        const valve = this._getValveAt(pt) || this._getSelectedValve();
+        if (!valve) return;
+        evt.preventDefault();
+        const delta = evt.deltaY < 0 ? 0.12 : -0.12;
+        this._adjustValve(valve, delta);
+      }, { passive: false });
     }
 
     _updateStatusBar() {

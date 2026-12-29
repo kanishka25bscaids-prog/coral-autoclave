@@ -40,10 +40,17 @@
         id: def.id || `valve-${index + 1}`,
         x: def.x,
         y: def.y,
-        radius: def.radius || 20,
+        radius: def.radius || 22,
         targetId: def.targetId || null,
         activated: false,
         spin: 0,
+        spinVel: 0,
+        pressure: 0,        // Smoothed 0..1 opening level
+        targetPressure: 0,  // Desired 0..1 opening level
+        hover: false,
+        hoverAmount: 0,
+        selected: index === 0,
+        flashTimer: 0,
       };
     },
 
