@@ -36,11 +36,14 @@
     },
 
     createValve(def, index) {
+      const roles = ['intake', 'relief', 'stabilizer'];
+      const role = def.role || roles[index % roles.length];
       return {
         id: def.id || `valve-${index + 1}`,
         x: def.x,
         y: def.y,
-        radius: def.radius || 22,
+        radius: def.radius || 24,
+        role,               // 'intake' (+P) | 'relief' (-P) | 'stabilizer' (=P)
         targetId: def.targetId || null,
         activated: false,
         spin: 0,

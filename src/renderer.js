@@ -1181,29 +1181,33 @@
     }
 
     _drawValves(ctx, valves, time) {
+      const roleMeta = {
+        intake: { color: '#3df5ff', glow: 'rgba(61, 245, 255, ', label: 'INTAKE', glyph: '+' },
+        relief: { color: '#b06cff', glow: 'rgba(176, 108, 255, ', label: 'RELIEF', glyph: '−' },
+        stabilizer: { color: '#2ae8c8', glow: 'rgba(42, 232, 200, ', label: 'STABILIZE', glyph: '≈' },
+      };
+
       for (const v of valves) {
+        const meta = roleMeta[v.role] || roleMeta.intake;
         ctx.save();
         ctx.translate(v.x, v.y);
 
         const activeScale = 1 + v.hoverAmount * 0.14 + Math.max(0, v.flashTimer) * 0.35;
         ctx.scale(activeScale, activeScale);
 
-        // Outer ambient glow + hover/selection highlight ring
-        const glowColor = v.activated
-          ? `rgba(42, 232, 200, ${0.26 + v.hoverAmount * 0.22})`
-          : `rgba(176, 108, 255, ${0.22 + v.hoverAmount * 0.24})`;
-        ctx.fillStyle = glowColor;
+        // Outer ambient role-colored glow
+        ctx.fillStyle = `${meta.glow}${v.activated ? 0.34 + v.hoverAmount * 0.2 : 0.18 + v.hoverAmount * 0.2})`;
         ctx.beginPath();
-        ctx.arc(0, 0, v.radius + 12 + Math.sin(time * 3.2) * 2, 0, Math.PI * 2);
+        ctx.arc(0, 0, v.radius + 14 + Math.sin(time * 3.2) * 2, 0, Math.PI * 2);
         ctx.fill();
 
         if (v.selected || v.hover) {
-          ctx.strokeStyle = v.hover ? '#3df5ff' : 'rgba(155, 226, 255, 0.72)';
+          ctx.strokeStyle = v.hover ? '#ffffff' : meta.color;
           ctx.lineWidth = 2;
           ctx.setLineDash([6, 5]);
-          ctx.lineDashOffset = -time * 24;
+          ctx.lineDashOffset = -time * (v.role === 'relief' ? -24 : 24);
           ctx.beginPath();
-          ctx.arc(0, 0, v.radius + 13, 0, Math.PI * 2);
+          ctx.arc(0, 0, v.radius + 14, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
         }
@@ -1211,14 +1215,14 @@
         // Interaction flash ring
         if (v.flashTimer > 0) {
           const p = 1 - Math.min(1, v.flashTimer / 0.35);
-          ctx.strokeStyle = `rgba(61, 245, 255, ${(1 - p) * 0.9})`;
+          ctx.strokeStyle = `${meta.glow}${(1 - p) * 0.9})`;
           ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.arc(0, 0, v.radius + 6 + p * 26, 0, Math.PI * 2);
           ctx.stroke();
         }
 
-        // Smooth circular pressure adjustment arc around valve
+        // Smooth circular pressure gauge arc around valve
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
         ctx.lineWidth = 4;
         ctx.beginPath();
@@ -1226,7 +1230,7 @@
         ctx.stroke();
 
         if (v.pressure > 0.01) {
-          ctx.strokeStyle = v.pressure > 0.75 ? '#2ae8c8' : v.pressure > 0.35 ? '#3df5ff' : '#b06cff';
+          ctx.strokeStyle = meta.color;
           ctx.lineWidth = 4;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -1234,41 +1238,50 @@
           ctx.stroke();
         }
 
-        // Rotating valve wheel
-        ctx.rotate(v.spin);
+        // Individual wheel animation per valve role
+        ctx.save();
+        ctx.rotate(v.role === 'relief' ? -v.spin : v.spin);
         ctx.fillStyle = '#0d2244';
         ctx.beginPath();
         ctx.arc(0, 0, v.radius - 2, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.strokeStyle = v.activated ? COLORS.teal : v.hover ? '#3df5ff' : COLORS.brassLight;
+        ctx.strokeStyle = v.activated ? meta.color : v.hover ? '#ffffff' : 'rgba(155, 226, 255, 0.72)';
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(0, 0, v.radius - 2, 0, Math.PI * 2);
         ctx.stroke();
 
-        for (let i = 0; i < 4; i++) {
-          ctx.rotate(Math.PI / 2);
+        const spokes = v.role === 'stabilizer' ? 6 : 4;
+        for (let i = 0; i < spokes; i++) {
+          ctx.rotate((Math.PI * 2) / spokes);
           ctx.beginPath();
           ctx.moveTo(0, 0);
           ctx.lineTo(v.radius - 2, 0);
           ctx.stroke();
         }
+        ctx.restore();
 
-        ctx.fillStyle = v.activated ? COLORS.teal : COLORS.purple;
+        // Center role glyph badge
+        ctx.fillStyle = v.activated ? meta.color : '#102850';
         ctx.beginPath();
-        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
         ctx.fill();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 14px Consolas, monospace';
+        ctx.fillStyle = v.activated ? '#041024' : meta.color;
+        ctx.fillText(meta.glyph, 0, 1);
 
         ctx.restore();
 
-        // Status & percentage readout under valve
+        // Role label & live percentage readout
         ctx.save();
         ctx.textAlign = 'center';
         ctx.font = 'bold 10px Consolas, monospace';
         const pct = Math.round(v.pressure * 100);
-        ctx.fillStyle = v.activated ? COLORS.teal : v.selected || v.hover ? '#3df5ff' : COLORS.amber;
-        ctx.fillText(v.activated ? `OPEN ${pct}%` : `VALVE ${pct}%`, v.x, v.y + v.radius + 20);
+        ctx.fillStyle = v.activated || v.hover || v.selected ? meta.color : '#9be2ff';
+        ctx.fillText(`${meta.label} ${pct}%`, v.x, v.y + v.radius + 20);
         ctx.restore();
       }
     }

@@ -416,9 +416,22 @@
         this.state.judgeTimer = Math.max(0, this.state.judgeTimer - dt);
       }
 
-      // Natural chamber pressure decay minus average open valve contribution
-      const openValves = this.state.valves.reduce((sum, v) => sum + v.pressure, 0);
-      const netRate = openValves * 3.8 - R.naturalBleedRate;
+      // Natural chamber pressure decay + individual valve role contributions
+      let netRate = -R.naturalBleedRate;
+      let trayBoost = 0;
+      for (const v of this.state.valves) {
+        if (v.pressure <= 0.02) continue;
+        if (v.role === 'intake') {
+          netRate += v.pressure * 9.5;
+        } else if (v.role === 'relief') {
+          netRate -= v.pressure * 8.5;
+        } else if (v.role === 'stabilizer') {
+          // Gently pulls pressure toward 55% center of the safe zone
+          const diff = 55 - this.state.chamberPressure;
+          netRate += Math.max(-5, Math.min(5, diff * 0.22)) * v.pressure;
+          trayBoost += v.pressure * 2.8;
+        }
+      }
       this.state.chamberPressure = Math.max(0, Math.min(100, this.state.chamberPressure + netRate * dt));
 
       const p = this.state.chamberPressure;
@@ -427,7 +440,7 @@
       if (inSafeZone) {
         this.state.dangerTimer = Math.max(0, this.state.dangerTimer - dt * 1.5);
         const comboBonus = 1 + Math.min(0.6, this.state.combo * 0.08);
-        this.state.trayProgress = Math.min(100, this.state.trayProgress + R.trayRateInZone * comboBonus * dt);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + (R.trayRateInZone + trayBoost) * comboBonus * dt);
       } else {
         this.state.dangerTimer += dt;
         if (p >= R.criticalPressure) {

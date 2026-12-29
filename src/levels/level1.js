@@ -24,7 +24,9 @@
     ],
 
     valves: [
-      { id: 'v-1', x: 420, y: 210, targetId: 'gate-1' },
+      { id: 'v-intake', x: 380, y: 245, role: 'intake', targetId: 'gate-1' },
+      { id: 'v-relief', x: 900, y: 245, role: 'relief' },
+      { id: 'v-stab', x: 640, y: 215, role: 'stabilizer' },
     ],
 
     corals: [
