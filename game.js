@@ -678,10 +678,19 @@
             b.y = BOUNDS.top - b.h + prog * (BOUNDS.bottom - BOUNDS.top + b.h * 2);
           }
 
-          // Player collision damages hull & nudges pressure
-          if (p && p.x + p.radius > b.x && p.x - p.radius < b.x + b.w && p.y + p.radius > b.y && p.y - p.radius < b.y + b.h) {
+          // Accurate circle-vs-rect collision detection & smooth pushback resolution
+          if (p && CA.Entities.resolveCircleRect(p, b)) {
+            const cx = b.x + b.w * 0.5;
+            const cy = b.y + b.h * 0.5;
+            const nx = p.x - cx;
+            const ny = p.y - cy;
+            const len = Math.hypot(nx, ny) || 1;
+            p.vx += (nx / len) * 240;
+            p.vy += (ny / len) * 240;
             this._damagePlayer('Struck by a calcifying tide barrier!');
-            this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 8 * dt * 10);
+            this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 6);
+            this._spawnBurst(p.x, p.y, 16, '#ff6ec7', 180);
+            this._flash('rgba(255, 82, 134, ALPHA)', 0.22);
           }
         } else if (t > b.period - b.warnLead) {
           b.state = 'warn';
