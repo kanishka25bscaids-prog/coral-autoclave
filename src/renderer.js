@@ -69,11 +69,14 @@
       this.buttons = [];
 
       ctx.save();
-      this._drawBackground(ctx, state.time);
+      this._drawBackground(ctx, state.time, state.level);
       this._drawWaterSurface(ctx, state.time);
-      this._drawCaustics(ctx, state.time);
+      this._drawCaustics(ctx, state.time, state.level);
+      if (state.level && state.level.id >= 2) {
+        this._drawOceanCurrents(ctx, state.time);
+      }
       this._drawRhythmStagePulse(ctx, state.time);
-      this._drawReefSilhouettes(ctx, state.time);
+      this._drawReefSilhouettes(ctx, state.time, state.level);
       this._drawReefPlants(ctx, state.time);
       this._drawGlowingReefCorals(ctx, state.time);
       this._drawBioMotes(ctx, state.time);
@@ -141,11 +144,18 @@
       ctx.restore();
     }
 
-    _drawBackground(ctx, time) {
+    _drawBackground(ctx, time, level) {
+      const isDeep = level && level.id >= 2;
       const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-      grad.addColorStop(0, COLORS.bgTop);
-      grad.addColorStop(0.45, COLORS.bgMid);
-      grad.addColorStop(1, COLORS.bgBottom);
+      if (isDeep) {
+        grad.addColorStop(0, '#091f52');
+        grad.addColorStop(0.45, '#071136');
+        grad.addColorStop(1, '#020616');
+      } else {
+        grad.addColorStop(0, COLORS.bgTop);
+        grad.addColorStop(0.45, COLORS.bgMid);
+        grad.addColorStop(1, COLORS.bgBottom);
+      }
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
@@ -218,25 +228,26 @@
       ctx.restore();
     }
 
-    _drawCaustics(ctx, time) {
+    _drawCaustics(ctx, time, level) {
+      const isDeep = level && level.id >= 2;
       ctx.save();
       ctx.beginPath();
       ctx.rect(BOUNDS.left, BOUNDS.top, BOUNDS.right - BOUNDS.left, BOUNDS.bottom - BOUNDS.top);
       ctx.clip();
 
       for (let i = 0; i < 7; i++) {
-        const sway = Math.sin(time * 0.4 + i * 1.15) * 48;
+        const sway = Math.sin(time * (isDeep ? 0.52 : 0.4) + i * 1.15) * (isDeep ? 58 : 48);
         const xBase = 120 + i * 175 + sway;
-        const rayWidth = 60 + (i % 3) * 24;
-        const isPurple = i % 3 === 1;
+        const rayWidth = (isDeep ? 72 : 60) + (i % 3) * 24;
+        const isPurple = isDeep ? i % 2 === 0 : i % 3 === 1;
         const grad = ctx.createLinearGradient(xBase, BOUNDS.top, xBase + 110, BOUNDS.bottom);
         if (isPurple) {
-          grad.addColorStop(0, 'rgba(176, 108, 255, 0.11)');
-          grad.addColorStop(0.55, 'rgba(98, 125, 255, 0.045)');
+          grad.addColorStop(0, isDeep ? 'rgba(176, 108, 255, 0.16)' : 'rgba(176, 108, 255, 0.11)');
+          grad.addColorStop(0.55, 'rgba(98, 125, 255, 0.055)');
           grad.addColorStop(1, 'rgba(61, 245, 255, 0)');
         } else {
-          grad.addColorStop(0, 'rgba(61, 245, 255, 0.12)');
-          grad.addColorStop(0.55, 'rgba(42, 232, 200, 0.045)');
+          grad.addColorStop(0, isDeep ? 'rgba(61, 245, 255, 0.16)' : 'rgba(61, 245, 255, 0.12)');
+          grad.addColorStop(0.55, 'rgba(42, 232, 200, 0.055)');
           grad.addColorStop(1, 'rgba(42, 232, 200, 0)');
         }
         ctx.fillStyle = grad;
@@ -248,6 +259,38 @@
         ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+    }
+
+    _drawOceanCurrents(ctx, time) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(BOUNDS.left, BOUNDS.top, BOUNDS.right - BOUNDS.left, BOUNDS.bottom - BOUNDS.top);
+      ctx.clip();
+
+      // Sweeping glowing underwater current ribbons
+      const streams = [
+        { y: 215, amp: 24, freq: 0.0055, speed: 1.15, color: 'rgba(61, 245, 255, 0.18)', width: 10 },
+        { y: 315, amp: 32, freq: 0.0042, speed: -0.85, color: 'rgba(176, 108, 255, 0.16)', width: 14 },
+        { y: 455, amp: 28, freq: 0.0050, speed: 1.0, color: 'rgba(42, 232, 200, 0.16)', width: 12 },
+        { y: 545, amp: 20, freq: 0.0062, speed: -1.25, color: 'rgba(100, 170, 255, 0.14)', width: 8 },
+      ];
+
+      for (const s of streams) {
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = s.width;
+        ctx.lineCap = 'round';
+        ctx.setLineDash([70, 48]);
+        ctx.lineDashOffset = -time * 55 * Math.sign(s.speed);
+        ctx.beginPath();
+        for (let x = BOUNDS.left - 20; x <= BOUNDS.right + 20; x += 28) {
+          const y = s.y + Math.sin(x * s.freq + time * s.speed) * s.amp;
+          if (x === BOUNDS.left - 20) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
       ctx.restore();
     }
 
@@ -274,11 +317,29 @@
       ctx.restore();
     }
 
-    _drawReefSilhouettes(ctx, time) {
+    _drawReefSilhouettes(ctx, time, level) {
+      const isDeep = level && level.id >= 2;
       ctx.save();
       ctx.beginPath();
       ctx.rect(BOUNDS.left, BOUNDS.top, BOUNDS.right - BOUNDS.left, BOUNDS.bottom - BOUNDS.top);
       ctx.clip();
+
+      // Deeper coral spires for Level 2+
+      if (isDeep) {
+        ctx.fillStyle = 'rgba(26, 20, 82, 0.65)';
+        const spires = [
+          [92, 310, 44], [195, 390, 38], [320, 455, 32],
+          [955, 445, 36], [1085, 380, 42], [1185, 295, 48],
+        ];
+        for (const [sx, sy, sw] of spires) {
+          ctx.beginPath();
+          ctx.moveTo(sx - sw, BOUNDS.bottom);
+          ctx.quadraticCurveTo(sx - sw * 0.35, sy + 90, sx, sy);
+          ctx.quadraticCurveTo(sx + sw * 0.35, sy + 90, sx + sw, BOUNDS.bottom);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
 
       // Far violet-blue ridge silhouette
       ctx.fillStyle = 'rgba(20, 26, 74, 0.58)';
@@ -921,6 +982,20 @@
         this._roundRect(ctx, side > 0 ? 102 : -118, -22, 16, 44, 4);
         ctx.fill();
         ctx.stroke();
+      }
+
+      // Advanced containment ring & stabilizer pylons for Level 2+
+      if (state && state.level && state.level.id >= 2) {
+        ctx.save();
+        ctx.rotate(-time * 0.55);
+        ctx.strokeStyle = 'rgba(176, 108, 255, 0.45)';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([18, 14]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 148, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
       }
 
       ctx.restore();
