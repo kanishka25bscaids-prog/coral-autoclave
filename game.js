@@ -29,6 +29,7 @@
         level: this.levels[0] || null,
         levels: this.levels,
         completedLevels: new Set(),
+        unlockedLevels: new Set([1]),
         score: 0,
         timeRemaining: 90,
         airlockOpen: false,
@@ -679,6 +680,10 @@
       // Win condition: All sealed trays reach 100% within their safe pressure bands
       if (this.state.sealedTrays.length > 0 && completedCount === this.state.sealedTrays.length) {
         this.state.completedLevels.add(this.state.level.id);
+        const nextId = this.state.level.id + 1;
+        if (nextId <= this.levels.length) {
+          this.state.unlockedLevels.add(nextId);
+        }
         this.state.score += SCORE.levelClearBonus + this.state.player.hull * SCORE.hullBonus;
         this.sound.playLevelComplete();
         this._spawnBurst(WIDTH * 0.5, 382, 36, COLORS.teal, 230);
@@ -990,9 +995,18 @@
       } else if (id === 'restart') {
         this._startLevel(this.state.levelIndex, false);
       } else if (id === 'next_level') {
-        this._startLevel(this.state.levelIndex + 1, false);
+        const nextIdx = this.state.levelIndex + 1;
+        if (this.levels[nextIdx]) {
+          this.state.unlockedLevels.add(this.levels[nextIdx].id);
+        }
+        this._startLevel(nextIdx, false);
       } else if (id.startsWith('level:')) {
         const idx = Number(id.split(':')[1]);
+        const targetLvl = this.levels[idx];
+        if (targetLvl && !this.state.unlockedLevels.has(targetLvl.id)) {
+          this._spawnToast(WIDTH * 0.5, 195, `COMPLETE LEVEL ${targetLvl.id - 1} TO UNLOCK`, '#ff5286', 1.2);
+          return;
+        }
         this._startLevel(idx, false);
       }
     }

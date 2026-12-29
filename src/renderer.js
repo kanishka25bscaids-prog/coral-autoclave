@@ -1988,6 +1988,7 @@
         const y = startY + row * (cardH + gapY);
 
         const cleared = state.completedLevels.has(lvl.id);
+        const unlocked = !state.unlockedLevels || state.unlockedLevels.has(lvl.id);
         this._drawButton(
           ctx,
           `level:${idx}`,
@@ -1995,9 +1996,9 @@
           y,
           cardW,
           cardH,
-          `${lvl.id}. ${lvl.name.toUpperCase()}`,
-          cleared ? COLORS.teal : COLORS.brass,
-          `${lvl.depth} • ${lvl.corals.length} CORALS${cleared ? ' • CLEARED' : ''}`
+          unlocked ? `${lvl.id}. ${lvl.name.toUpperCase()}` : `🔒 ${lvl.id}. ${lvl.name.toUpperCase()}`,
+          cleared ? COLORS.teal : unlocked ? COLORS.brass : '#3b4e73',
+          cleared ? `${lvl.depth} • CLEARED` : unlocked ? `${lvl.depth} • READY` : 'LOCKED'
         );
       });
 
@@ -2013,19 +2014,40 @@
     }
 
     _drawLevelCompleteOverlay(ctx, state) {
-      this._drawBackdropScrim(ctx, 0.66);
+      this._drawBackdropScrim(ctx, 0.68);
       const hasNext = state.levelIndex < state.levels.length - 1;
       const lvl = state.level;
+      const total = (state.hitCount || 0) + (state.missCount || 0);
+      const acc = total > 0 ? Math.round(((state.hitCount || 0) / total) * 100) : 100;
+
       this._drawModalPanel(
         ctx,
-        `CHAMBER ${lvl.id} STERILIZED`,
-        `Score: ${state.score}  •  Hull Bonus: +${state.player.hull * CA.CONFIG.SCORE.hullBonus}`
+        `LEVEL ${lvl.id} COMPLETE!`,
+        `Score: ${state.score}  •  Accuracy: ${acc}%  •  Hull Bonus: +${state.player.hull * CA.CONFIG.SCORE.hullBonus}`
       );
+
       if (hasNext) {
-        this._drawButton(ctx, 'next_level', WIDTH * 0.5 - 150, 336, 300, 58, 'NEXT CHAMBER', COLORS.teal, `ENTER LEVEL ${lvl.id + 1}`);
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 13px Consolas, monospace';
+        ctx.fillStyle = '#2ae8c8';
+        ctx.fillText(`★ LEVEL ${lvl.id + 1} UNLOCKED! ★`, WIDTH * 0.5, 322);
+        ctx.restore();
+
+        this._drawButton(
+          ctx,
+          'next_level',
+          WIDTH * 0.5 - 155,
+          342,
+          310,
+          58,
+          `CONTINUE TO LEVEL ${lvl.id + 1}`,
+          COLORS.teal,
+          'UNLOCK & LAUNCH CHAMBER'
+        );
       }
-      this._drawButton(ctx, 'restart', WIDTH * 0.5 - 150, 410, 300, 48, 'REPLAY CHAMBER', COLORS.brass);
-      this._drawButton(ctx, 'levels', WIDTH * 0.5 - 150, 472, 300, 48, 'LEVEL SELECT', COLORS.brass);
+      this._drawButton(ctx, 'restart', WIDTH * 0.5 - 155, 414, 310, 48, `REPLAY LEVEL ${lvl.id}`, COLORS.brass);
+      this._drawButton(ctx, 'levels', WIDTH * 0.5 - 155, 474, 310, 46, 'LEVEL SELECT', COLORS.brass);
     }
 
     _drawGameOverOverlay(ctx, state) {
