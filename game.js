@@ -70,6 +70,9 @@
 
         // Interactive charged nodes on the connecting rails
         chargeNodes: [],
+
+        // Individual sealed trays with their own safe pressure bands
+        sealedTrays: [],
       };
 
       this._seedBubbles();
@@ -184,6 +187,13 @@
           repelTimer: 0,
           hint: '[2] Charge • [C] Rail',
         },
+      ];
+
+      // Initialize 3 individual sealed trays with safe pressure bands
+      this.state.sealedTrays = [
+        { id: 'tray-a', label: 'TRAY A', minP: 30, maxP: 55, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+        { id: 'tray-b', label: 'TRAY B', minP: 45, maxP: 70, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
+        { id: 'tray-c', label: 'TRAY C', minP: 55, maxP: 80, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
       ];
 
       if (typeof def.onStart === 'function') {
@@ -599,12 +609,16 @@
 
       if (inSafeZone) {
         this.state.dangerTimer = Math.max(0, this.state.dangerTimer - dt * 1.5);
-        const comboBonus = 1 + Math.min(0.6, this.state.combo * 0.08);
-        this.state.trayProgress = Math.min(100, this.state.trayProgress + (R.trayRateInZone + trayBoost) * comboBonus * dt);
       } else {
         this.state.dangerTimer += dt;
         if (p >= R.criticalPressure) {
-          this.state.failReason = 'CRITICAL OVERPRESSURE! Autoclave seal ruptured.';
+          this.state.sealedTrays.forEach((t) => {
+            if (t.status !== 'complete') {
+              t.status = 'failed';
+              t.failTimer = 1.0;
+            }
+          });
+          this.state.failReason = 'CRITICAL OVERPRESSURE! Sealed trays ruptured.';
           this.state.mode = STATES.GAME_OVER;
           this.sound.playHit();
           this._updateStatusBar();
@@ -620,8 +634,50 @@
         }
       }
 
-      // Win condition: Sealed tray reaches 100% sterilization
-      if (this.state.trayProgress >= 100) {
+      // Update each individual sealed tray strictly within its own safe pressure band
+      const totalHits = this.state.hitCount + this.state.missCount;
+      const accuracyFactor = totalHits > 0 ? 0.65 + (this.state.hitCount / totalHits) * 0.75 : 1.0;
+      const comboBonus = 1 + Math.min(0.6, this.state.combo * 0.08);
+      let completedCount = 0;
+      let progressSum = 0;
+
+      for (const tray of this.state.sealedTrays) {
+        tray.flashTimer = Math.max(0, tray.flashTimer - dt);
+        tray.failTimer = Math.max(0, tray.failTimer - dt);
+
+        if (tray.status === 'complete') {
+          completedCount += 1;
+          progressSum += 100;
+          continue;
+        }
+
+        const inTrayBand = p >= tray.minP && p <= tray.maxP;
+        if (inTrayBand) {
+          tray.status = 'sterilizing';
+          const rate = (R.trayRateInZone * 1.15 + trayBoost) * comboBonus * accuracyFactor;
+          tray.progress = Math.min(100, tray.progress + rate * dt);
+          if (tray.progress >= 100) {
+            tray.status = 'complete';
+            tray.flashTimer = 0.75;
+            this.state.score += 250;
+            this.sound.playCoralPurified();
+            this._spawnToast(WIDTH * 0.5, 495, `${tray.label} STERILIZED! +250`, '#2ae8c8', 1.5);
+            completedCount += 1;
+          }
+        } else {
+          tray.status = p > R.maxSafePressure || p < R.minSafePressure ? 'warning' : 'waiting';
+          if (tray.status === 'warning') {
+            tray.failTimer = 0.15;
+          }
+        }
+        progressSum += tray.progress;
+      }
+
+      this.state.trayProgress =
+        this.state.sealedTrays.length > 0 ? progressSum / this.state.sealedTrays.length : 0;
+
+      // Win condition: All sealed trays reach 100% within their safe pressure bands
+      if (this.state.sealedTrays.length > 0 && completedCount === this.state.sealedTrays.length) {
         this.state.completedLevels.add(this.state.level.id);
         this.state.score += SCORE.levelClearBonus + this.state.player.hull * SCORE.hullBonus;
         this.sound.playLevelComplete();

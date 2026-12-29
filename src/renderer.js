@@ -515,7 +515,12 @@
       this._drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio, state);
 
       // 5. Pressure Information & Sealed Tray Sterilization Panel
-      this._drawPressurePanel(ctx, cx, 562, state);
+      this._drawPressurePanel(ctx, cx, 556, state);
+
+      // 6. Individual Sealed Trays with safe pressure bands & progress
+      if (state.sealedTrays && state.sealedTrays.length > 0) {
+        this._drawSealedTrays(ctx, cx, 622, state.sealedTrays, state.time);
+      }
 
       ctx.restore();
     }
@@ -919,6 +924,90 @@
       }
 
       ctx.restore();
+    }
+
+    _drawSealedTrays(ctx, cx, cy, trays, time) {
+      const cardW = 132;
+      const cardH = 44;
+      const gap = 14;
+      const totalW = trays.length * cardW + (trays.length - 1) * gap;
+      const startX = cx - totalW * 0.5;
+
+      trays.forEach((tray, i) => {
+        const x = startX + i * (cardW + gap);
+        const y = cy - cardH * 0.5;
+        const isDone = tray.status === 'complete';
+        const isActive = tray.status === 'sterilizing';
+        const isWarn = tray.status === 'warning' || tray.status === 'failed';
+        const shake = tray.failTimer > 0 ? Math.sin(time * 55) * 2.5 : 0;
+
+        ctx.save();
+        ctx.translate(shake, 0);
+
+        ctx.fillStyle = isDone
+          ? 'rgba(18, 66, 72, 0.90)'
+          : isWarn
+          ? 'rgba(66, 18, 38, 0.90)'
+          : 'rgba(7, 20, 52, 0.88)';
+        ctx.strokeStyle = isDone
+          ? '#2ae8c8'
+          : isActive
+          ? '#3df5ff'
+          : isWarn
+          ? '#ff5286'
+          : 'rgba(155, 226, 255, 0.42)';
+        ctx.lineWidth = isDone || isActive ? 2.2 : 1.5;
+        this._roundRect(ctx, x, y, cardW, cardH, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        // Success flash ring
+        if (tray.flashTimer > 0) {
+          ctx.strokeStyle = `rgba(42, 232, 200, ${Math.min(1, tray.flashTimer)})`;
+          ctx.lineWidth = 3;
+          this._roundRect(ctx, x - 3, y - 3, cardW + 6, cardH + 6, 10);
+          ctx.stroke();
+        }
+
+        // Title & safe pressure band
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 10px Consolas, monospace';
+        ctx.fillStyle = isDone ? '#2ae8c8' : isWarn ? '#ff7aa4' : '#eaf9ff';
+        ctx.fillText(isDone ? `${tray.label} ✓` : tray.label, x + 8, y + 14);
+
+        ctx.textAlign = 'right';
+        ctx.font = '9px Consolas, monospace';
+        ctx.fillStyle = isActive ? '#3df5ff' : '#89b4d9';
+        ctx.fillText(`${tray.minP}–${tray.maxP}%`, x + cardW - 8, y + 14);
+
+        // Individual progress bar
+        const bx = x + 8;
+        const by = y + 23;
+        const bw = cardW - 16;
+        const bh = 8;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+        this._roundRect(ctx, bx, by, bw, bh, 4);
+        ctx.fill();
+
+        const fillW = Math.max(tray.progress > 0 ? 5 : 0, (tray.progress / 100) * bw);
+        if (fillW > 0) {
+          ctx.fillStyle = isDone ? '#2ae8c8' : isWarn ? '#ff5286' : '#3df5ff';
+          this._roundRect(ctx, bx, by, fillW, bh, 4);
+          ctx.fill();
+        }
+
+        // Status footer
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 8px Consolas, monospace';
+        ctx.fillStyle = isDone ? '#2ae8c8' : isActive ? '#3df5ff' : isWarn ? '#ff5286' : '#89b4d9';
+        ctx.fillText(
+          isDone ? 'STERILIZED' : isActive ? `${Math.round(tray.progress)}% ACTIVE` : isWarn ? 'OUT OF BAND' : 'WAITING',
+          x + cardW * 0.5,
+          y + 39
+        );
+
+        ctx.restore();
+      });
     }
 
     _drawPressurePanel(ctx, cx, cy, state) {
