@@ -885,7 +885,9 @@
         this.state.judgeColor = '#3df5ff';
         this.state.judgeTimer = 0.9;
         this.state.score += SCORE.rhythmPerfect + this.state.combo * 15;
-        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 10);
+        // Synergy: pull pressure gently toward 55% safe center on PERFECT hits
+        const pull = (55 - this.state.chamberPressure) * 0.14;
+        this.state.chamberPressure = Math.max(0, Math.min(100, this.state.chamberPressure + 8 + pull));
         this.state.trayProgress = Math.min(100, this.state.trayProgress + 7);
         this._spawnToast(x, y - 52, this.state.lastJudge, '#3df5ff', 0.95);
       } else if (bestIdx !== -1 && bestDist <= goodWin) {
@@ -924,6 +926,13 @@
       }
 
       this._evaluateRhythmHit(v.x, v.y);
+      // Synergy: opening a RELIEF valve on-beat slightly delays approaching tide barriers
+      if (v.role === 'relief' && v.activated && this.state.lastJudge && this.state.lastJudge.startsWith('PERFECT')) {
+        for (const b of this.state.tideBarriers || []) {
+          b.phase -= 0.65;
+        }
+        this._spawnToast(v.x, v.y - 72, 'BARRIER DELAYED!', '#3df5ff', 1.0);
+      }
       this._applyValveTarget(v, v.activated);
       this.sound.playValve();
       this._spawnBurst(v.x, v.y, 18, v.activated ? COLORS.teal : COLORS.purple, 150);
