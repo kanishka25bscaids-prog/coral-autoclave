@@ -67,6 +67,9 @@
         hitCount: 0,
         missCount: 0,
         targetFlash: 0,
+
+        // Interactive charged nodes on the connecting rails
+        chargeNodes: [],
       };
 
       this._seedBubbles();
@@ -148,6 +151,40 @@
       this.state.hitCount = 0;
       this.state.missCount = 0;
       this.state.targetFlash = 0;
+
+      // Initialize the two interactive charged nodes on left & right rails
+      this.state.chargeNodes = [
+        {
+          id: 'node-a',
+          label: 'NODE A',
+          rail: 'left',
+          slotOffset: -24,
+          x: 250,
+          targetX: 250,
+          y: 382,
+          radius: 44,
+          charge: 'positive', // 'positive' (+) | 'negative' (-)
+          hover: false,
+          flashTimer: 0,
+          repelTimer: 0,
+          hint: '[1] Charge • [Q] Rail',
+        },
+        {
+          id: 'node-b',
+          label: 'NODE B',
+          rail: 'right',
+          slotOffset: 24,
+          x: 1030,
+          targetX: 1030,
+          y: 382,
+          radius: 44,
+          charge: 'negative',
+          hover: false,
+          flashTimer: 0,
+          repelTimer: 0,
+          hint: '[2] Charge • [C] Rail',
+        },
+      ];
 
       if (typeof def.onStart === 'function') {
         def.onStart(this.state);
@@ -274,6 +311,7 @@
       this._updatePlayer(dt);
       this._updateWalls(dt);
       this._updateValves(dt);
+      this._updateChargeNodes(dt);
       this._updateRhythmAndTray(dt);
       this._updateCorals(dt);
       this._updatePulses(dt);
@@ -421,6 +459,81 @@
         targetVent.disabled = isOpen;
         if (isOpen) targetVent.state = 'idle';
       }
+    }
+
+    _updateChargeNodes(dt) {
+      const nodes = this.state.chargeNodes || [];
+      for (const n of nodes) {
+        n.flashTimer = Math.max(0, n.flashTimer - dt);
+        n.repelTimer = Math.max(0, n.repelTimer - dt);
+
+        // Compute target X from assigned rail ('left' = 250, 'right' = 1030)
+        // Offset gently when both opposite-charged nodes share the same rail
+        const other = nodes.find((o) => o.id !== n.id);
+        const sharingRail = other && other.rail === n.rail;
+        const base = n.rail === 'left' ? 250 : 1030;
+        const offset = sharingRail ? (n.id === 'node-a' ? -36 : 36) : 0;
+        n.targetX = base + offset;
+
+        // Smooth rail movement interpolation
+        n.x += (n.targetX - n.x) * Math.min(1, dt * 8.5);
+      }
+    }
+
+    _getChargeNodeAt(pt) {
+      return (this.state.chargeNodes || []).find(
+        (n) => Math.hypot(pt.x - n.x, pt.y - n.y) <= n.radius + 10
+      ) || null;
+    }
+
+    _toggleNodeCharge(node) {
+      if (!node) return;
+      const nextCharge = node.charge === 'positive' ? 'negative' : 'positive';
+      const other = this.state.chargeNodes.find((o) => o.id !== node.id);
+
+      // Prevent two identically charged nodes from occupying the same rail
+      if (other && other.rail === node.rail && other.charge === nextCharge) {
+        node.repelTimer = 0.45;
+        this.sound.playHit();
+        this._spawnBurst(node.x, node.y, 12, '#ff5286', 140);
+        this._spawnToast(node.x, node.y - 54, 'SAME CHARGE BLOCKED!', '#ff5286', 1.1);
+        return;
+      }
+
+      node.charge = nextCharge;
+      node.flashTimer = 0.4;
+      this.sound.playPulse();
+      this._spawnBurst(node.x, node.y, 16, nextCharge === 'positive' ? '#b06cff' : '#3df5ff', 160);
+      this._evaluateRhythmHit(node.x, node.y);
+      this._spawnToast(
+        node.x,
+        node.y - 34,
+        `${node.label}: ${nextCharge === 'positive' ? 'POSITIVE (+)' : 'NEGATIVE (−)'}`,
+        nextCharge === 'positive' ? '#b06cff' : '#3df5ff',
+        1.0
+      );
+    }
+
+    _moveNodeRail(node) {
+      if (!node) return;
+      const targetRail = node.rail === 'left' ? 'right' : 'left';
+      const other = this.state.chargeNodes.find((o) => o.id !== node.id);
+
+      // Collision / repulsion rule: cannot move onto a rail holding an identically charged node
+      if (other && other.rail === targetRail && other.charge === node.charge) {
+        node.repelTimer = 0.45;
+        this.sound.playHit();
+        this._spawnBurst(node.x, node.y, 14, '#ff5286', 150);
+        this._spawnToast(node.x, node.y - 54, 'RAIL REPELLED (SAME CHARGE)!', '#ff5286', 1.15);
+        return;
+      }
+
+      node.rail = targetRail;
+      node.flashTimer = 0.4;
+      this.sound.playValve();
+      this._spawnBurst(node.x, node.y, 16, '#2ae8c8', 155);
+      this._evaluateRhythmHit(node.x, node.y);
+      this._spawnToast(node.x, node.y - 34, `${node.label} → ${targetRail.toUpperCase()} RAIL`, '#2ae8c8', 1.0);
     }
 
     _updateRhythmAndTray(dt) {
@@ -862,6 +975,14 @@
             this._triggerPulse();
           } else if (evt.code === 'KeyE') {
             this._toggleValve(this._getSelectedValve());
+          } else if (evt.code === 'Digit1') {
+            this._toggleNodeCharge(this.state.chargeNodes[0]);
+          } else if (evt.code === 'Digit2') {
+            this._toggleNodeCharge(this.state.chargeNodes[1]);
+          } else if (evt.code === 'KeyQ') {
+            this._moveNodeRail(this.state.chargeNodes[0]);
+          } else if (evt.code === 'KeyC') {
+            this._moveNodeRail(this.state.chargeNodes[1]);
           } else if (evt.code === 'Tab') {
             evt.preventDefault();
             this._cycleValveSelection();
@@ -907,13 +1028,18 @@
         this.renderer.hoverButtonId = hit ? hit.id : null;
 
         let hoveredValve = null;
+        let hoveredNode = null;
         if (this.state.mode === STATES.PLAYING) {
           hoveredValve = this._getValveAt(pt);
           for (const v of this.state.valves) {
             v.hover = v === hoveredValve;
           }
+          hoveredNode = this._getChargeNodeAt(pt);
+          for (const n of this.state.chargeNodes) {
+            n.hover = n === hoveredNode;
+          }
         }
-        this.canvas.style.cursor = hit || hoveredValve ? 'pointer' : 'crosshair';
+        this.canvas.style.cursor = hit || hoveredValve || hoveredNode ? 'pointer' : 'crosshair';
       });
 
       this.canvas.addEventListener('click', (evt) => {
@@ -924,12 +1050,31 @@
         if (hit) {
           this._handleButtonAction(hit.id);
         } else if (this.state.mode === STATES.PLAYING) {
+          const node = this._getChargeNodeAt(pt);
+          if (node) {
+            if (evt.shiftKey) {
+              this._moveNodeRail(node);
+            } else {
+              this._toggleNodeCharge(node);
+            }
+            return;
+          }
           const valve = this._getValveAt(pt);
           if (valve) {
             this._toggleValve(valve);
           } else {
             this._triggerPulse();
           }
+        }
+      });
+
+      this.canvas.addEventListener('contextmenu', (evt) => {
+        if (this.state.mode !== STATES.PLAYING) return;
+        const pt = this._canvasCoords(evt);
+        const node = this._getChargeNodeAt(pt);
+        if (node) {
+          evt.preventDefault();
+          this._moveNodeRail(node);
         }
       });
 

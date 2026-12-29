@@ -490,9 +490,26 @@
       // 2. Connecting rails between both charged nodes and the central autoclave
       this._drawConnectingRails(ctx, leftNodeX, rightNodeX, cx, cy, time, chargeRatio);
 
-      // 3. Left & Right Charged Nodes
-      this._drawChargedNode(ctx, leftNodeX, cy, 'NODE A', '#b06cff', '#3df5ff', time, 0.78 + chargeRatio * 0.22);
-      this._drawChargedNode(ctx, rightNodeX, cy, 'NODE B', '#2ae8c8', '#58b8ff', time + 1.4, 0.78 + chargeRatio * 0.22);
+      // 3. Left & Right Interactive Charged Nodes
+      if (state.chargeNodes && state.chargeNodes.length > 0) {
+        for (const n of state.chargeNodes) {
+          const isPos = n.charge === 'positive';
+          this._drawChargedNode(
+            ctx,
+            n.x,
+            n.y,
+            n.label,
+            isPos ? '#b06cff' : '#2ae8c8',
+            isPos ? '#ff8ef5' : '#3df5ff',
+            time + (n.id === 'node-b' ? 1.4 : 0),
+            0.78 + chargeRatio * 0.22,
+            n
+          );
+        }
+      } else {
+        this._drawChargedNode(ctx, leftNodeX, cy, 'NODE A', '#b06cff', '#3df5ff', time, 0.78 + chargeRatio * 0.22, null);
+        this._drawChargedNode(ctx, rightNodeX, cy, 'NODE B', '#2ae8c8', '#58b8ff', time + 1.4, 0.78 + chargeRatio * 0.22, null);
+      }
 
       // 4. Central Autoclave Vessel
       this._drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio, state);
@@ -635,10 +652,13 @@
       ctx.restore();
     }
 
-    _drawChargedNode(ctx, x, y, label, primaryColor, secondaryColor, time, charge) {
+    _drawChargedNode(ctx, x, y, label, primaryColor, secondaryColor, time, charge, node) {
       ctx.save();
-      ctx.translate(x, y);
+      const repelShake = node && node.repelTimer > 0 ? Math.sin(time * 65) * 7 : 0;
+      ctx.translate(x + repelShake, y);
       const pulse = 0.85 + Math.sin(time * 3.0) * 0.15;
+      const hoverScale = node && node.hover ? 1.08 : 1.0;
+      ctx.scale(hoverScale, hoverScale);
 
       // Outer bioluminescent aura
       const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, 82);
@@ -650,9 +670,28 @@
       ctx.arc(0, 0, 82, 0, Math.PI * 2);
       ctx.fill();
 
+      // Charge change / movement shockwave ring
+      if (node && node.flashTimer > 0) {
+        const p = 1 - Math.min(1, node.flashTimer / 0.4);
+        ctx.strokeStyle = `rgba(61, 245, 255, ${(1 - p) * 0.9})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 44 + p * 34, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Repulsion warning ring when same-charge collision is blocked
+      if (node && node.repelTimer > 0) {
+        ctx.strokeStyle = '#ff5286';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 52, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       // Base metallic housing
       ctx.fillStyle = '#0c1f42';
-      ctx.strokeStyle = secondaryColor;
+      ctx.strokeStyle = node && node.hover ? '#ffffff' : secondaryColor;
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(0, 0, 44, 0, Math.PI * 2);
@@ -661,7 +700,7 @@
 
       // Rotating inner coil ring
       ctx.save();
-      ctx.rotate(time * 0.9);
+      ctx.rotate(time * (node && node.charge === 'negative' ? -0.95 : 0.95));
       ctx.strokeStyle = primaryColor;
       ctx.lineWidth = 3;
       for (let i = 0; i < 4; i++) {
@@ -690,14 +729,31 @@
       ctx.arc(0, 0, 20 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Node label badge
+      // Charge polarity glyph (+ or −)
+      if (node) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold 26px Consolas, monospace';
+        ctx.fillStyle = '#041024';
+        ctx.fillText(node.charge === 'positive' ? '+' : '−', 0, 1);
+      }
+
+      // Node label & control hint
       ctx.textAlign = 'center';
       ctx.font = 'bold 12px Consolas, monospace';
       ctx.fillStyle = secondaryColor;
       ctx.fillText(label, 0, 68);
-      ctx.font = '11px Consolas, monospace';
+      ctx.font = '10px Consolas, monospace';
       ctx.fillStyle = '#eaf9ff';
-      ctx.fillText(`${Math.round(charge * 100)}% CHARGED`, 0, 84);
+      ctx.fillText(
+        node ? (node.charge === 'positive' ? 'POSITIVE (+)' : 'NEGATIVE (−)') : `${Math.round(charge * 100)}% CHARGED`,
+        0,
+        83
+      );
+      if (node && node.hint) {
+        ctx.fillStyle = 'rgba(155, 226, 255, 0.78)';
+        ctx.fillText(node.hint, 0, 97);
+      }
 
       ctx.restore();
     }
