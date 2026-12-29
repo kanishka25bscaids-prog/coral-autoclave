@@ -69,6 +69,10 @@
       this.buttons = [];
 
       ctx.save();
+      if (state.screenShake > 0) {
+        const mag = state.screenShake * 18;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
       this._drawBackground(ctx, state.time, state.level);
       this._drawWaterSurface(ctx, state.time);
       this._drawCaustics(ctx, state.time, state.level);
@@ -1772,6 +1776,16 @@
       }
 
       ctx.rotate(player.angle);
+
+      // Soft bioluminescent aura around the bathysphere
+      const pHalo = ctx.createRadialGradient(0, 0, 8, 0, 0, player.radius * 2.1);
+      pHalo.addColorStop(0, 'rgba(61, 245, 255, 0.28)');
+      pHalo.addColorStop(0.6, 'rgba(176, 108, 255, 0.10)');
+      pHalo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = pHalo;
+      ctx.beginPath();
+      ctx.arc(0, 0, player.radius * 2.1, 0, Math.PI * 2);
+      ctx.fill();
 
       // Rear thruster glow when moving
       if (player.thrusting) {

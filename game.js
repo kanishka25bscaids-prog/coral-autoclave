@@ -46,6 +46,7 @@
         bubbles: [],
         flashAlpha: 0,
         flashColor: 'rgba(255, 79, 94, ALPHA)',
+        screenShake: 0,
         soundMuted: false,
 
         // Rhythm-based autoclave state
@@ -348,6 +349,7 @@
 
       player.hull -= 1;
       player.invulnTimer = PLAYER.invulnDuration;
+      this.state.screenShake = 0.24;
       this.sound.playHit();
       this._spawnBurst(player.x, player.y, 20, COLORS.danger, 190);
       this._flash('rgba(255, 79, 94, ALPHA)', 0.28);
@@ -363,6 +365,7 @@
     update(dt) {
       this.state.time += dt;
       this.state.flashAlpha = Math.max(0, this.state.flashAlpha - dt * 0.9);
+      this.state.screenShake = Math.max(0, this.state.screenShake - dt);
 
       // Ambient bubbles always drift smoothly across every screen
       for (let i = 0; i < this.state.bubbles.length; i++) {
@@ -728,6 +731,7 @@
       this.state.beatPhase = (prevPhase + dt * beatsPerSec) % 1;
       if (this.state.beatPhase < prevPhase) {
         this.state.beatIndex += 1;
+        this.sound.playBeatTick(this.state.beatIndex % 4 === 0);
       }
 
       // Advance 4-beat pattern measure & reset per-bar note tracking

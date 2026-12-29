@@ -179,6 +179,20 @@
       osc.start(now);
       osc.stop(now + 0.08);
     }
+
+    playBeatTick(isDownbeat) {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(isDownbeat ? 540 : 380, now);
+      gain.gain.setValueAtTime(isDownbeat ? 0.045 : 0.024, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(gain).connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    }
   }
 
   CA.SoundEngine = SoundEngine;
