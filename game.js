@@ -193,6 +193,25 @@
         },
       ];
 
+      // On Level 2+, add a 3rd charged node on the center rail for complex 3-rail juggling
+      if (def.id >= 2) {
+        this.state.chargeNodes.push({
+          id: 'node-c',
+          label: 'NODE C',
+          rail: 'center',
+          slotOffset: 0,
+          x: 640,
+          targetX: 640,
+          y: 295,
+          radius: 34,
+          charge: 'positive',
+          hover: false,
+          flashTimer: 0,
+          repelTimer: 0,
+          hint: '[3] Charge • [V] Rail',
+        });
+      }
+
       // Initialize 3 individual sealed trays with safe pressure bands
       this.state.sealedTrays = [
         { id: 'tray-a', label: 'TRAY A', minP: 30, maxP: 55, progress: 0, status: 'waiting', flashTimer: 0, failTimer: 0 },
@@ -477,21 +496,31 @@
 
     _updateChargeNodes(dt) {
       const nodes = this.state.chargeNodes || [];
+      const railX = { left: 250, center: 640, right: 1030 };
       for (const n of nodes) {
         n.flashTimer = Math.max(0, n.flashTimer - dt);
         n.repelTimer = Math.max(0, n.repelTimer - dt);
 
-        // Compute target X from assigned rail ('left' = 250, 'right' = 1030)
-        // Offset gently when both opposite-charged nodes share the same rail
-        const other = nodes.find((o) => o.id !== n.id);
-        const sharingRail = other && other.rail === n.rail;
-        const base = n.rail === 'left' ? 250 : 1030;
-        const offset = sharingRail ? (n.id === 'node-a' ? -36 : 36) : 0;
-        n.targetX = base + offset;
+        // Compute target X from assigned rail ('left' | 'center' | 'right')
+        const sameRail = nodes.filter((o) => o.rail === n.rail);
+        const idx = sameRail.indexOf(n);
+        const spread = sameRail.length > 1 ? (idx - (sameRail.length - 1) * 0.5) * 66 : 0;
+        n.targetX = (railX[n.rail] || 640) + spread;
 
         // Smooth rail movement interpolation
         n.x += (n.targetX - n.x) * Math.min(1, dt * 8.5);
       }
+    }
+
+    _getNextRail(node) {
+      const order = this.state.chargeNodes.length >= 3 ? ['left', 'center', 'right'] : ['left', 'right'];
+      return order[(order.indexOf(node.rail) + 1) % order.length];
+    }
+
+    _isMoveValid(node, targetRail) {
+      return !this.state.chargeNodes.some(
+        (o) => o.id !== node.id && o.rail === targetRail && o.charge === node.charge
+      );
     }
 
     _getChargeNodeAt(pt) {
@@ -503,17 +532,16 @@
     _toggleNodeCharge(node) {
       if (!node) return;
       const nextCharge = node.charge === 'positive' ? 'negative' : 'positive';
-      const other = this.state.chargeNodes.find((o) => o.id !== node.id);
-
-      // Prevent two identically charged nodes from occupying the same rail
-      if (other && other.rail === node.rail && other.charge === nextCharge) {
+      const blocked = this.state.chargeNodes.some(
+        (o) => o.id !== node.id && o.rail === node.rail && o.charge === nextCharge
+      );
+      if (blocked) {
         node.repelTimer = 0.45;
         this.sound.playHit();
         this._spawnBurst(node.x, node.y, 12, '#ff5286', 140);
         this._spawnToast(node.x, node.y - 54, 'SAME CHARGE BLOCKED!', '#ff5286', 1.1);
         return;
       }
-
       node.charge = nextCharge;
       node.flashTimer = 0.4;
       this.sound.playPulse();
@@ -530,15 +558,14 @@
 
     _moveNodeRail(node) {
       if (!node) return;
-      const targetRail = node.rail === 'left' ? 'right' : 'left';
-      const other = this.state.chargeNodes.find((o) => o.id !== node.id);
+      const targetRail = this._getNextRail(node);
 
       // Collision / repulsion rule: cannot move onto a rail holding an identically charged node
-      if (other && other.rail === targetRail && other.charge === node.charge) {
+      if (!this._isMoveValid(node, targetRail)) {
         node.repelTimer = 0.45;
         this.sound.playHit();
         this._spawnBurst(node.x, node.y, 14, '#ff5286', 150);
-        this._spawnToast(node.x, node.y - 54, 'RAIL REPELLED (SAME CHARGE)!', '#ff5286', 1.15);
+        this._spawnToast(node.x, node.y - 54, `BLOCKED: ${targetRail.toUpperCase()} HAS SAME CHARGE`, '#ff5286', 1.15);
         return;
       }
 
@@ -1068,10 +1095,14 @@
             this._toggleNodeCharge(this.state.chargeNodes[0]);
           } else if (evt.code === 'Digit2') {
             this._toggleNodeCharge(this.state.chargeNodes[1]);
+          } else if (evt.code === 'Digit3' && this.state.chargeNodes[2]) {
+            this._toggleNodeCharge(this.state.chargeNodes[2]);
           } else if (evt.code === 'KeyQ') {
             this._moveNodeRail(this.state.chargeNodes[0]);
           } else if (evt.code === 'KeyC') {
             this._moveNodeRail(this.state.chargeNodes[1]);
+          } else if (evt.code === 'KeyV' && this.state.chargeNodes[2]) {
+            this._moveNodeRail(this.state.chargeNodes[2]);
           } else if (evt.code === 'Tab') {
             evt.preventDefault();
             this._cycleValveSelection();

@@ -564,7 +564,8 @@
             isPos ? '#ff8ef5' : '#3df5ff',
             time + (n.id === 'node-b' ? 1.4 : 0),
             0.78 + chargeRatio * 0.22,
-            n
+            n,
+            state
           );
         }
       } else {
@@ -718,7 +719,7 @@
       ctx.restore();
     }
 
-    _drawChargedNode(ctx, x, y, label, primaryColor, secondaryColor, time, charge, node) {
+    _drawChargedNode(ctx, x, y, label, primaryColor, secondaryColor, time, charge, node, state) {
       ctx.save();
       const repelShake = node && node.repelTimer > 0 ? Math.sin(time * 65) * 7 : 0;
       ctx.translate(x + repelShake, y);
@@ -794,6 +795,23 @@
       ctx.beginPath();
       ctx.arc(0, 0, 20 * pulse, 0, Math.PI * 2);
       ctx.fill();
+
+      // Valid / invalid next-rail movement indicator when hovered
+      if (node && node.hover && state && state.chargeNodes) {
+        const order = state.chargeNodes.length >= 3 ? ['left', 'center', 'right'] : ['left', 'right'];
+        const nextRail = order[(order.indexOf(node.rail) + 1) % order.length];
+        const blocked = state.chargeNodes.some(
+          (o) => o.id !== node.id && o.rail === nextRail && o.charge === node.charge
+        );
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 10px Consolas, monospace';
+        ctx.fillStyle = blocked ? '#ff5286' : '#2ae8c8';
+        ctx.fillText(
+          blocked ? `✕ ${nextRail.toUpperCase()} BLOCKED` : `✓ → ${nextRail.toUpperCase()} VALID`,
+          0,
+          -56
+        );
+      }
 
       // Charge polarity glyph (+ or −)
       if (node) {
