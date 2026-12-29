@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Coral Autoclave</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>CORAL AUTOCLAVE</h1>
+        <span class="resolution-tag">1280 × 720</span>
+      </div>
+      <div class="controls-hint" aria-label="Keyboard controls">
+        <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+        <span><kbd>Space</kbd> Pulse</span>
+        <span><kbd>P</kbd> Pause</span>
+        <span><kbd>R</kbd> Reset</span>
+        <span><kbd>M</kbd> Audio</span>
+      </div>
+    </header>
+
+    <main class="canvas-stage">
+      <div class="canvas-frame">
+        <canvas id="gameCanvas" width="1280" height="720" tabindex="0" aria-label="Coral Autoclave game canvas">
+          Your browser does not support the HTML5 Canvas element.
+        </canvas>
+      </div>
+    </main>
+
+    <footer class="bottom-bar">
+      <span>Five-Chamber Pressurized Reef Sterilization Project</span>
+      <span id="statusReadout">Initializing chamber systems...</span>
+    </footer>
+  </div>
+
+  <!-- Core configuration & subsystems (classic scripts for file:// and HTTP compatibility) -->
+  <script src="src/config.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/entities.js"></script>
+  <script src="src/renderer.js"></script>
+
+  <!-- Five modular level definitions -->
+  <script src="src/levels/level1.js"></script>
+  <script src="src/levels/level2.js"></script>
+  <script src="src/levels/level3.js"></script>
+  <script src="src/levels/level4.js"></script>
+  <script src="src/levels/level5.js"></script>
+  <script src="src/levels/index.js"></script>
+
+  <!-- Main game engine & entry point -->
+  <script src="game.js"></script>
+</body>
+</html>

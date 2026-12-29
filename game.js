@@ -1,0 +1,645 @@
+/* Coral Autoclave - Main game engine and 1280x720 fixed-timestep loop */
+(function (global) {
+  'use strict';
+
+  const CA = (global.CoralAutoclave = global.CoralAutoclave || {});
+  const { WIDTH, HEIGHT, BOUNDS, FIXED_DT, MAX_FRAME_DT, PLAYER, SCORE, COLORS, STATES } = CA.CONFIG;
+
+  class CoralAutoclaveGame {
+    constructor(canvas, statusEl) {
+      this.canvas = canvas;
+      this.statusEl = statusEl;
+      this.renderer = new CA.Renderer(canvas);
+      this.sound = new CA.SoundEngine();
+      this.levels = CA.Levels.all();
+
+      // Enforce exact internal logical game resolution
+      this.canvas.width = WIDTH;
+      this.canvas.height = HEIGHT;
+
+      this.keys = new Set();
+      this.lastTimestamp = 0;
+      this.accumulator = 0;
+      this.rafId = null;
+
+      this.state = {
+        mode: STATES.TITLE,
+        time: 0,
+        levelIndex: 0,
+        level: this.levels[0] || null,
+        levels: this.levels,
+        completedLevels: new Set(),
+        score: 0,
+        timeRemaining: 90,
+        airlockOpen: false,
+        failReason: '',
+        player: null,
+        corals: [],
+        valves: [],
+        walls: [],
+        vents: [],
+        spores: [],
+        pulses: [],
+        particles: [],
+        toasts: [],
+        bubbles: [],
+        flashAlpha: 0,
+        flashColor: 'rgba(255, 79, 94, ALPHA)',
+        soundMuted: false,
+      };
+
+      this._seedBubbles();
+      this._loadLevel(0, false);
+      this._bindEvents();
+      this._updateStatusBar();
+    }
+
+    start() {
+      this.lastTimestamp = performance.now();
+      const tick = (now) => {
+        const rawDt = (now - this.lastTimestamp) / 1000;
+        this.lastTimestamp = now;
+        const dt = Math.min(MAX_FRAME_DT, Math.max(0, rawDt));
+
+        this.accumulator += dt;
+        while (this.accumulator >= FIXED_DT) {
+          this.update(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+        }
+
+        this.renderer.render(this.state);
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    _seedBubbles() {
+      this.state.bubbles = [];
+      for (let i = 0; i < 36; i++) {
+        this.state.bubbles.push(CA.Entities.createBubble(BOUNDS, true));
+      }
+    }
+
+    _loadLevel(index, resetScore) {
+      const safeIndex = Math.max(0, Math.min(this.levels.length - 1, index));
+      const def = this.levels[safeIndex];
+      if (!def) return;
+
+      this.state.levelIndex = safeIndex;
+      this.state.level = def;
+      this.state.timeRemaining = def.timeLimit || 90;
+      this.state.airlockOpen = false;
+      this.state.failReason = '';
+      if (resetScore) {
+        this.state.score = 0;
+      }
+
+      this.state.player = CA.Entities.createPlayer(def.spawn);
+      this.state.exit = { ...def.exit };
+      this.state.walls = (def.walls || []).map((w, i) => CA.Entities.createWall(w, i));
+      this.state.valves = (def.valves || []).map((v, i) => CA.Entities.createValve(v, i));
+      this.state.corals = (def.corals || []).map((c, i) => CA.Entities.createCoral(c, i));
+      this.state.vents = (def.vents || []).map((v, i) => CA.Entities.createVent(v, i));
+      this.state.spores = (def.spores || []).map((s, i) => CA.Entities.createSpore(s, i));
+      this.state.pulses = [];
+      this.state.particles = [];
+      this.state.toasts = [];
+      this.state.flashAlpha = 0;
+
+      if (typeof def.onStart === 'function') {
+        def.onStart(this.state);
+      }
+
+      this._updateStatusBar();
+    }
+
+    _startLevel(index, resetScore) {
+      this.sound.unlock();
+      this._loadLevel(index, resetScore);
+      this.state.mode = STATES.PLAYING;
+      this.canvas.focus();
+      this._spawnToast(WIDTH * 0.5, 145, `CHAMBER ${this.state.level.id}: ${this.state.level.name.toUpperCase()}`, COLORS.brassLight, 2.0);
+      this._updateStatusBar();
+    }
+
+    _triggerPulse() {
+      const player = this.state.player;
+      if (!player || player.pulseCooldown > 0) return;
+
+      player.pulseCooldown = PLAYER.pulseCooldown;
+      this.state.pulses.push({
+        x: player.x,
+        y: player.y,
+        radius: player.radius,
+        maxRadius: PLAYER.pulseMaxRadius,
+        age: 0,
+        maxAge: PLAYER.pulseDuration,
+        hitIds: new Set(),
+      });
+
+      this.sound.playPulse();
+      this._spawnBurst(player.x, player.y, 14, COLORS.teal, 140);
+      this._flash('rgba(240, 202, 130, ALPHA)', 0.08);
+    }
+
+    _spawnBurst(x, y, count, color, speed) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = (0.35 + Math.random() * 0.75) * speed;
+        this.state.particles.push(
+          CA.Entities.createParticle(
+            x,
+            y,
+            Math.cos(a) * s,
+            Math.sin(a) * s,
+            2 + Math.random() * 3.8,
+            0.35 + Math.random() * 0.4,
+            color
+          )
+        );
+      }
+    }
+
+    _spawnToast(x, y, text, color, life) {
+      this.state.toasts.push({ x, y, text, color: color || COLORS.teal, life: life || 1.2 });
+    }
+
+    _flash(rgbaTemplate, alpha) {
+      this.state.flashColor = rgbaTemplate;
+      this.state.flashAlpha = Math.max(this.state.flashAlpha, alpha);
+    }
+
+    _damagePlayer(reason) {
+      const player = this.state.player;
+      if (!player || player.invulnTimer > 0) return;
+
+      player.hull -= 1;
+      player.invulnTimer = PLAYER.invulnDuration;
+      this.sound.playHit();
+      this._spawnBurst(player.x, player.y, 20, COLORS.danger, 190);
+      this._flash('rgba(255, 79, 94, ALPHA)', 0.28);
+      this._spawnToast(player.x, player.y - 28, 'HULL HIT!', COLORS.danger, 1.0);
+
+      if (player.hull <= 0) {
+        this.state.failReason = reason || 'Containment hull integrity depleted.';
+        this.state.mode = STATES.GAME_OVER;
+        this._updateStatusBar();
+      }
+    }
+
+    update(dt) {
+      this.state.time += dt;
+      this.state.flashAlpha = Math.max(0, this.state.flashAlpha - dt * 0.9);
+
+      // Ambient bubbles always drift smoothly across every screen
+      for (let i = 0; i < this.state.bubbles.length; i++) {
+        const b = this.state.bubbles[i];
+        b.y -= b.speed * dt;
+        if (b.y < BOUNDS.top - 10) {
+          this.state.bubbles[i] = CA.Entities.createBubble(BOUNDS, false);
+        }
+      }
+
+      // Fade floating toasts
+      for (let i = this.state.toasts.length - 1; i >= 0; i--) {
+        const t = this.state.toasts[i];
+        t.y -= 28 * dt;
+        t.life -= dt;
+        if (t.life <= 0) {
+          this.state.toasts.splice(i, 1);
+        }
+      }
+
+      // Update live coral/vent animation even on title screen
+      if (this.state.mode !== STATES.PLAYING) {
+        this._updateVents(dt, false);
+        this._updateSpores(dt, false);
+        this._updateParticles(dt);
+        return;
+      }
+
+      // Active gameplay timer
+      this.state.timeRemaining -= dt;
+      if (this.state.timeRemaining <= 0) {
+        this.state.timeRemaining = 0;
+        this.state.failReason = 'Chamber sterilization pressure timer expired.';
+        this.state.mode = STATES.GAME_OVER;
+        this._updateStatusBar();
+        return;
+      }
+
+      this._updatePlayer(dt);
+      this._updateWalls(dt);
+      this._updateValves(dt);
+      this._updateCorals(dt);
+      this._updatePulses(dt);
+      this._updateVents(dt, true);
+      this._updateSpores(dt, true);
+      this._updateParticles(dt);
+      this._checkAirlock();
+
+      if (typeof this.state.level.onUpdate === 'function') {
+        this.state.level.onUpdate(this.state, dt);
+      }
+    }
+
+    _updatePlayer(dt) {
+      const p = this.state.player;
+      p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+      p.pulseCooldown = Math.max(0, p.pulseCooldown - dt);
+
+      let ix = 0;
+      let iy = 0;
+      if (this.keys.has('ArrowLeft') || this.keys.has('KeyA')) ix -= 1;
+      if (this.keys.has('ArrowRight') || this.keys.has('KeyD')) ix += 1;
+      if (this.keys.has('ArrowUp') || this.keys.has('KeyW')) iy -= 1;
+      if (this.keys.has('ArrowDown') || this.keys.has('KeyS')) iy += 1;
+
+      if (ix !== 0 || iy !== 0) {
+        const len = Math.hypot(ix, iy);
+        ix /= len;
+        iy /= len;
+        p.vx += ix * PLAYER.accel * dt;
+        p.vy += iy * PLAYER.accel * dt;
+        p.thrusting = true;
+
+        const targetAngle = Math.atan2(iy, ix);
+        let diff = targetAngle - p.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        p.angle += diff * Math.min(1, dt * 12);
+      } else {
+        p.thrusting = false;
+      }
+
+      // Apply underwater drag & speed cap
+      const dragFactor = Math.exp(-PLAYER.drag * dt);
+      p.vx *= dragFactor;
+      p.vy *= dragFactor;
+
+      const speed = Math.hypot(p.vx, p.vy);
+      if (speed > PLAYER.maxSpeed) {
+        p.vx = (p.vx / speed) * PLAYER.maxSpeed;
+        p.vy = (p.vy / speed) * PLAYER.maxSpeed;
+      }
+
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      // Clamp to chamber bounds
+      if (p.x - p.radius < BOUNDS.left) {
+        p.x = BOUNDS.left + p.radius;
+        p.vx = Math.max(0, p.vx);
+      }
+      if (p.x + p.radius > BOUNDS.right) {
+        p.x = BOUNDS.right - p.radius;
+        p.vx = Math.min(0, p.vx);
+      }
+      if (p.y - p.radius < BOUNDS.top) {
+        p.y = BOUNDS.top + p.radius;
+        p.vy = Math.max(0, p.vy);
+      }
+      if (p.y + p.radius > BOUNDS.bottom) {
+        p.y = BOUNDS.bottom - p.radius;
+        p.vy = Math.min(0, p.vy);
+      }
+
+      // Resolve collisions with solid bulkheads and closed gates
+      for (const wall of this.state.walls) {
+        if (wall.kind === 'gate' && wall.open) continue;
+        CA.Entities.resolveCircleRect(p, wall);
+      }
+    }
+
+    _updateWalls(dt) {
+      for (const wall of this.state.walls) {
+        if (wall.kind !== 'gate') continue;
+        const target = wall.open ? 1 : 0;
+        wall.openAmount += (target - wall.openAmount) * Math.min(1, dt * 6);
+      }
+    }
+
+    _updateValves(dt) {
+      for (const v of this.state.valves) {
+        if (v.activated) {
+          v.spin += dt * 1.8;
+        }
+      }
+    }
+
+    _updateCorals(dt) {
+      for (const c of this.state.corals) {
+        if (c.sterilized) {
+          c.bloom = Math.min(1, c.bloom + dt * 2.5);
+        }
+      }
+    }
+
+    _updatePulses(dt) {
+      for (let i = this.state.pulses.length - 1; i >= 0; i--) {
+        const pulse = this.state.pulses[i];
+        pulse.age += dt;
+        pulse.radius = Math.min(pulse.maxRadius, pulse.radius + PLAYER.pulseSpeed * dt);
+
+        // Sterilize corals inside pulse radius
+        for (const c of this.state.corals) {
+          if (c.sterilized || pulse.hitIds.has(c.id)) continue;
+          const dist = Math.hypot(c.x - pulse.x, c.y - pulse.y);
+          if (dist <= pulse.radius + c.radius * 0.75) {
+            pulse.hitIds.add(c.id);
+            c.sterilized = true;
+            this.state.score += SCORE.coralSterilized;
+            this.sound.playCoralPurified();
+            this._spawnBurst(c.x, c.y, 18, COLORS.teal, 155);
+            this._spawnToast(c.x, c.y - 28, `+${SCORE.coralSterilized} STERILIZED`, COLORS.teal, 1.15);
+
+            // Unlock airlock when every coral is sterilized
+            if (!this.state.airlockOpen && this.state.corals.every((node) => node.sterilized)) {
+              this.state.airlockOpen = true;
+              this.sound.playAirlockOpen();
+              this._spawnToast(this.state.exit.x, this.state.exit.y - 52, 'AIRLOCK UNLOCKED!', COLORS.teal, 2.2);
+            }
+          }
+        }
+
+        // Toggle valves inside pulse radius
+        for (const v of this.state.valves) {
+          if (v.activated || pulse.hitIds.has(v.id)) continue;
+          const dist = Math.hypot(v.x - pulse.x, v.y - pulse.y);
+          if (dist <= pulse.radius + v.radius) {
+            pulse.hitIds.add(v.id);
+            v.activated = true;
+            this.state.score += SCORE.valveOpened;
+            this.sound.playValve();
+            this._spawnBurst(v.x, v.y, 16, COLORS.amber, 145);
+
+            const targetWall = this.state.walls.find((w) => w.id === v.targetId);
+            if (targetWall) {
+              targetWall.open = true;
+              this._spawnToast(v.x, v.y - 26, 'GATE OPENED', COLORS.amber, 1.5);
+            }
+
+            const targetVent = this.state.vents.find((vt) => vt.id === v.targetId);
+            if (targetVent) {
+              targetVent.disabled = true;
+              targetVent.state = 'idle';
+              this._spawnToast(v.x, v.y - 26, 'VENT DEPRESSURIZED', COLORS.teal, 1.5);
+            }
+          }
+        }
+
+        // Disperse drifting bio-spores temporarily
+        for (const s of this.state.spores) {
+          if (s.cleared || pulse.hitIds.has(s.id)) continue;
+          const dist = Math.hypot(s.x - pulse.x, s.y - pulse.y);
+          if (dist <= pulse.radius + s.radius) {
+            pulse.hitIds.add(s.id);
+            s.cleared = true;
+            s.respawnTimer = 8.5;
+            this.state.score += SCORE.sporeCleared;
+            this._spawnBurst(s.x, s.y, 14, COLORS.spore, 130);
+            this._spawnToast(s.x, s.y - 20, `+${SCORE.sporeCleared} DISPERSED`, COLORS.spore, 0.9);
+          }
+        }
+
+        if (pulse.age >= pulse.maxAge) {
+          this.state.pulses.splice(i, 1);
+        }
+      }
+    }
+
+    _updateVents(dt, checkCollision) {
+      const p = this.state.player;
+      for (const v of this.state.vents) {
+        if (v.disabled) {
+          v.state = 'idle';
+          continue;
+        }
+
+        const cycle = (this.state.time + v.phase) % v.period;
+        if (cycle < v.activeDuration) {
+          v.state = 'active';
+          if (Math.random() < dt * 28) {
+            this.state.particles.push(
+              CA.Entities.createParticle(
+                v.x + v.dirX * (12 + Math.random() * v.length * 0.8),
+                v.y + v.dirY * (12 + Math.random() * v.length * 0.8),
+                v.dirX * (70 + Math.random() * 50) + (Math.random() - 0.5) * 30,
+                v.dirY * (70 + Math.random() * 50) + (Math.random() - 0.5) * 30,
+                2.5 + Math.random() * 3.5,
+                0.28 + Math.random() * 0.2,
+                COLORS.steam
+              )
+            );
+          }
+
+          if (checkCollision && p) {
+            const x1 = v.x + v.dirX * 10;
+            const y1 = v.y + v.dirY * 10;
+            const x2 = v.x + v.dirX * (10 + v.length * 0.94);
+            const y2 = v.y + v.dirY * (10 + v.length * 0.94);
+            const distSq = CA.Entities.distToSegmentSq(p.x, p.y, x1, y1, x2, y2);
+            const hitRadius = p.radius * 0.72 + v.width * 0.34;
+            if (distSq <= hitRadius * hitRadius) {
+              this._damagePlayer('Scalded by pressurized thermal steam jet.');
+            }
+          }
+        } else if (cycle > v.period - v.warnDuration) {
+          v.state = 'warn';
+        } else {
+          v.state = 'idle';
+        }
+      }
+    }
+
+    _updateSpores(dt, checkCollision) {
+      const p = this.state.player;
+      for (const s of this.state.spores) {
+        if (s.cleared) {
+          s.respawnTimer -= dt;
+          if (s.respawnTimer <= 0) {
+            s.cleared = false;
+            this._spawnBurst(s.x, s.y, 10, COLORS.spore, 80);
+          }
+          continue;
+        }
+
+        const t = this.state.time * s.speed + s.phase;
+        s.x = s.originX + Math.sin(t) * s.patrolX;
+        s.y = s.originY + Math.cos(t) * s.patrolY;
+
+        if (checkCollision && p) {
+          const dist = Math.hypot(p.x - s.x, p.y - s.y);
+          if (dist < p.radius + s.radius - 3) {
+            this._damagePlayer('Damaged by corrosive bio-spore cluster.');
+          }
+        }
+      }
+    }
+
+    _updateParticles(dt) {
+      for (let i = this.state.particles.length - 1; i >= 0; i--) {
+        const pt = this.state.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vx *= 0.96;
+        pt.vy *= 0.96;
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.state.particles.splice(i, 1);
+        }
+      }
+    }
+
+    _checkAirlock() {
+      if (!this.state.airlockOpen) return;
+      const p = this.state.player;
+      const exit = this.state.exit;
+      const dist = Math.hypot(p.x - exit.x, p.y - exit.y);
+      if (dist <= exit.radius + p.radius * 0.45) {
+        this.state.completedLevels.add(this.state.level.id);
+        this.state.score += SCORE.levelClearBonus + p.hull * SCORE.hullBonus;
+        this.sound.playLevelComplete();
+        this._spawnBurst(exit.x, exit.y, 32, COLORS.teal, 210);
+
+        if (this.state.levelIndex >= this.levels.length - 1) {
+          this.state.mode = STATES.VICTORY;
+        } else {
+          this.state.mode = STATES.LEVEL_COMPLETE;
+        }
+        this._updateStatusBar();
+      }
+    }
+
+    _handleButtonAction(id) {
+      this.sound.unlock();
+      this.sound.playClick();
+
+      if (id === 'start') {
+        this._startLevel(0, true);
+      } else if (id === 'levels') {
+        this.state.mode = STATES.LEVEL_SELECT;
+        this._updateStatusBar();
+      } else if (id === 'back_title') {
+        this.state.mode = STATES.TITLE;
+        this._updateStatusBar();
+      } else if (id === 'resume') {
+        this.state.mode = STATES.PLAYING;
+        this.canvas.focus();
+        this._updateStatusBar();
+      } else if (id === 'restart') {
+        this._startLevel(this.state.levelIndex, false);
+      } else if (id === 'next_level') {
+        this._startLevel(this.state.levelIndex + 1, false);
+      } else if (id.startsWith('level:')) {
+        const idx = Number(id.split(':')[1]);
+        this._startLevel(idx, false);
+      }
+    }
+
+    _canvasCoords(evt) {
+      const rect = this.canvas.getBoundingClientRect();
+      return {
+        x: ((evt.clientX - rect.left) / rect.width) * WIDTH,
+        y: ((evt.clientY - rect.top) / rect.height) * HEIGHT,
+      };
+    }
+
+    _bindEvents() {
+      global.addEventListener('keydown', (evt) => {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(evt.code)) {
+          evt.preventDefault();
+        }
+        this.keys.add(evt.code);
+        this.sound.unlock();
+
+        if (evt.repeat) return;
+
+        if (evt.code === 'KeyM') {
+          this.state.soundMuted = this.sound.toggleMute();
+          this._updateStatusBar();
+          return;
+        }
+
+        if (this.state.mode === STATES.TITLE && (evt.code === 'Enter' || evt.code === 'Space')) {
+          this._startLevel(0, true);
+          return;
+        }
+
+        if (this.state.mode === STATES.PLAYING) {
+          if (evt.code === 'Space') {
+            this._triggerPulse();
+          } else if (evt.code === 'KeyP' || evt.code === 'Escape') {
+            this.state.mode = STATES.PAUSED;
+            this._updateStatusBar();
+          } else if (evt.code === 'KeyR') {
+            this._startLevel(this.state.levelIndex, false);
+          }
+        } else if (this.state.mode === STATES.PAUSED) {
+          if (evt.code === 'KeyP' || evt.code === 'Escape') {
+            this.state.mode = STATES.PLAYING;
+            this._updateStatusBar();
+          } else if (evt.code === 'KeyR') {
+            this._startLevel(this.state.levelIndex, false);
+          }
+        } else if (this.state.mode === STATES.GAME_OVER && (evt.code === 'KeyR' || evt.code === 'Enter')) {
+          this._startLevel(this.state.levelIndex, false);
+        } else if (this.state.mode === STATES.LEVEL_COMPLETE && evt.code === 'Enter') {
+          if (this.state.levelIndex < this.levels.length - 1) {
+            this._startLevel(this.state.levelIndex + 1, false);
+          }
+        }
+      });
+
+      global.addEventListener('keyup', (evt) => {
+        this.keys.delete(evt.code);
+      });
+
+      global.addEventListener('blur', () => {
+        this.keys.clear();
+      });
+
+      this.canvas.addEventListener('mousemove', (evt) => {
+        const pt = this._canvasCoords(evt);
+        const hit = this.renderer.getButtons().find(
+          (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h
+        );
+        this.renderer.hoverButtonId = hit ? hit.id : null;
+        this.canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+      });
+
+      this.canvas.addEventListener('click', (evt) => {
+        const pt = this._canvasCoords(evt);
+        const hit = this.renderer.getButtons().find(
+          (b) => pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h
+        );
+        if (hit) {
+          this._handleButtonAction(hit.id);
+        } else if (this.state.mode === STATES.PLAYING) {
+          this._triggerPulse();
+        }
+      });
+    }
+
+    _updateStatusBar() {
+      if (!this.statusEl) return;
+      const lvl = this.state.level;
+      const modeLabel = this.state.mode.replace('_', ' ').toUpperCase();
+      this.statusEl.textContent = lvl
+        ? `MODE: ${modeLabel} | LEVEL ${lvl.id}/${this.levels.length} | CANVAS: ${WIDTH}x${HEIGHT}`
+        : `MODE: ${modeLabel} | CANVAS: ${WIDTH}x${HEIGHT}`;
+    }
+  }
+
+  global.addEventListener('DOMContentLoaded', () => {
+    const canvas = document.getElementById('gameCanvas');
+    const statusEl = document.getElementById('statusReadout');
+    if (!canvas) {
+      throw new Error('Coral Autoclave: #gameCanvas element not found.');
+    }
+
+    const game = new CoralAutoclaveGame(canvas, statusEl);
+    CA.game = game;
+    game.start();
+  });
+})(window);
