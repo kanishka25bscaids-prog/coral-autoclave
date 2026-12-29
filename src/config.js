@@ -59,6 +59,14 @@
       criticalPressure: 98,  // % overpressure rupture limit
       naturalBleedRate: 5.5, // % pressure decay per second
       trayRateInZone: 6.8,   // % sterilization per second while in safe band
+      measureBeats: 4,       // 4-beat repeating bar
+      patterns: [
+        { name: 'STEADY PULSE', beats: [0, 1, 2, 3] },
+        { name: 'DOUBLE SURGE', beats: [0, 0.5, 1.5, 2, 3] },
+        { name: 'SYNCOPATED REEF', beats: [0, 0.75, 1.5, 2.5, 3] },
+        { name: 'PRESSURE TRIPLETS', beats: [0, 0.66, 1.33, 2, 2.66, 3.33] },
+        { name: 'CORE FINALE', beats: [0, 0.5, 1, 1.75, 2.25, 2.75, 3.5] },
+      ],
     },
 
     // Visual palette (bioluminescent blue, cyan, purple, and turquoise)

@@ -101,6 +101,9 @@
       if (state.mode !== STATES.TITLE && state.mode !== STATES.LEVEL_SELECT) {
         this._drawHUD(ctx, state);
       }
+      if (state.mode === STATES.PLAYING) {
+        this._drawRhythmTrackHUD(ctx, state);
+      }
 
       // Subtle screen flash on damage / pulse
       if (state.flashAlpha > 0.01) {
@@ -1625,6 +1628,93 @@
       ctx.fillStyle = readyRatio >= 1 ? COLORS.amber : COLORS.teal;
       this._roundRect(ctx, barX, barY + 12, 60 * readyRatio, 12, 4);
       ctx.fill();
+
+      ctx.restore();
+    }
+
+    _drawRhythmTrackHUD(ctx, state) {
+      const R = CA.CONFIG.RHYTHM;
+      const trackW = 540;
+      const trackH = 44;
+      const tx = (WIDTH - trackW) * 0.5;
+      const ty = BOUNDS.top + 12;
+      const hitX = tx + 112;
+      const pixelsPerBeat = 102;
+      const cy = ty + trackH * 0.5;
+
+      ctx.save();
+      // Track panel background
+      ctx.fillStyle = 'rgba(7, 20, 52, 0.88)';
+      ctx.strokeStyle = state.targetFlash > 0 ? state.judgeColor : 'rgba(61, 245, 255, 0.45)';
+      ctx.lineWidth = 2;
+      this._roundRect(ctx, tx, ty, trackW, trackH, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Clip scrolling notes inside track bounds
+      ctx.save();
+      this._roundRect(ctx, tx + 2, ty + 2, trackW - 4, trackH - 4, 8);
+      ctx.clip();
+
+      // Subtle guide rail
+      ctx.strokeStyle = 'rgba(155, 226, 255, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tx + 12, cy);
+      ctx.lineTo(tx + trackW - 12, cy);
+      ctx.stroke();
+
+      // Timing target zone highlight
+      ctx.fillStyle = state.targetFlash > 0 ? 'rgba(61, 245, 255, 0.24)' : 'rgba(42, 232, 200, 0.14)';
+      ctx.beginPath();
+      ctx.arc(hitX, cy, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = state.targetFlash > 0 ? state.judgeColor : '#3df5ff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(hitX, cy, 14, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Moving rhythm notes from the active level pattern
+      for (let i = 0; i < state.patternBeats.length; i++) {
+        if (state.hitNotes && state.hitNotes.has(i)) continue;
+        const beatPos = state.patternBeats[i];
+        let delta = beatPos - state.measureBeat;
+        while (delta < -0.75) delta += R.measureBeats;
+        while (delta > R.measureBeats - 0.75) delta -= R.measureBeats;
+
+        const nx = hitX + delta * pixelsPerBeat;
+        if (nx < tx + 10 || nx > tx + trackW - 10) continue;
+
+        const isDownbeat = Math.abs(beatPos) < 0.01;
+        const isMissed = state.missedNotes && state.missedNotes.has(i);
+        const color = isMissed ? '#ff5286' : isDownbeat ? '#3df5ff' : beatPos % 1 === 0 ? '#2ae8c8' : '#b06cff';
+
+        ctx.fillStyle = color;
+        ctx.globalAlpha = isMissed ? 0.45 : 0.92;
+        ctx.beginPath();
+        ctx.arc(nx, cy, isDownbeat ? 10 : 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(nx, cy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+
+      // Pattern & accuracy badges
+      const total = (state.hitCount || 0) + (state.missCount || 0);
+      const acc = total > 0 ? Math.round(((state.hitCount || 0) / total) * 100) : 100;
+      ctx.font = 'bold 10px Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#9be2ff';
+      ctx.fillText(`${state.patternName}  •  ${state.bpm} BPM`, tx + 14, ty + trackH + 13);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = state.combo > 0 ? '#3df5ff' : '#89b4d9';
+      ctx.fillText(`COMBO x${state.combo}  •  ACC ${acc}%`, tx + trackW - 14, ty + trackH + 13);
 
       ctx.restore();
     }

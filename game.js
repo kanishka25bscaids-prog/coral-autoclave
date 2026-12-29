@@ -58,6 +58,15 @@
         chamberPressure: 48, // Starts safely inside [30, 80]
         trayProgress: 0,     // 0..100% sealed tray sterilization
         dangerTimer: 0,
+        measureBeat: 0,      // 0..4 position in the current rhythm bar
+        patternIndex: 0,
+        patternName: 'STEADY PULSE',
+        patternBeats: [0, 1, 2, 3],
+        hitNotes: new Set(),
+        missedNotes: new Set(),
+        hitCount: 0,
+        missCount: 0,
+        targetFlash: 0,
       };
 
       this._seedBubbles();
@@ -128,6 +137,17 @@
       this.state.chamberPressure = 48;
       this.state.trayProgress = 0;
       this.state.dangerTimer = 0;
+      const patterns = CA.CONFIG.RHYTHM.patterns;
+      const pat = patterns[safeIndex % patterns.length];
+      this.state.measureBeat = 0;
+      this.state.patternIndex = safeIndex % patterns.length;
+      this.state.patternName = pat.name;
+      this.state.patternBeats = pat.beats.slice();
+      this.state.hitNotes = new Set();
+      this.state.missedNotes = new Set();
+      this.state.hitCount = 0;
+      this.state.missCount = 0;
+      this.state.targetFlash = 0;
 
       if (typeof def.onStart === 'function') {
         def.onStart(this.state);
@@ -412,8 +432,35 @@
         this.state.beatIndex += 1;
       }
 
+      // Advance 4-beat pattern measure & reset per-bar note tracking
+      const prevMeasure = this.state.measureBeat;
+      this.state.measureBeat = (prevMeasure + dt * beatsPerSec) % R.measureBeats;
+      if (this.state.measureBeat < prevMeasure) {
+        this.state.hitNotes.clear();
+        this.state.missedNotes.clear();
+      }
+
+      // Detect missed rhythm notes that passed the target window
+      for (let i = 0; i < this.state.patternBeats.length; i++) {
+        if (this.state.hitNotes.has(i) || this.state.missedNotes.has(i)) continue;
+        const b = this.state.patternBeats[i];
+        const age = this.state.measureBeat - b;
+        if (age > R.goodWindow && age < R.goodWindow + 0.35) {
+          this.state.missedNotes.add(i);
+          this.state.missCount += 1;
+          this.state.combo = 0;
+          this.state.lastJudge = 'MISSED';
+          this.state.judgeColor = '#ff5286';
+          this.state.judgeTimer = 0.65;
+          this.state.targetFlash = 0.25;
+        }
+      }
+
       if (this.state.judgeTimer > 0) {
         this.state.judgeTimer = Math.max(0, this.state.judgeTimer - dt);
+      }
+      if (this.state.targetFlash > 0) {
+        this.state.targetFlash = Math.max(0, this.state.targetFlash - dt);
       }
 
       // Natural chamber pressure decay + individual valve role contributions
@@ -474,32 +521,49 @@
 
     _evaluateRhythmHit(x, y) {
       const R = CA.CONFIG.RHYTHM;
-      const distToBeat = Math.min(this.state.beatPhase, 1 - this.state.beatPhase);
-      if (distToBeat <= R.perfectWindow) {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < this.state.patternBeats.length; i++) {
+        if (this.state.hitNotes.has(i)) continue;
+        const raw = Math.abs(this.state.measureBeat - this.state.patternBeats[i]);
+        const d = Math.min(raw, R.measureBeats - raw);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+
+      this.state.targetFlash = 0.35;
+      if (bestIdx !== -1 && bestDist <= R.perfectWindow) {
+        this.state.hitNotes.add(bestIdx);
+        this.state.hitCount += 1;
         this.state.combo += 1;
         this.state.lastJudge = `PERFECT! x${this.state.combo}`;
         this.state.judgeColor = '#3df5ff';
         this.state.judgeTimer = 0.9;
-        this.state.score += SCORE.rhythmPerfect;
-        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 11);
-        this.state.trayProgress = Math.min(100, this.state.trayProgress + 6.5);
-        this._spawnToast(x, y - 50, this.state.lastJudge, '#3df5ff', 0.95);
-      } else if (distToBeat <= R.goodWindow) {
+        this.state.score += SCORE.rhythmPerfect + this.state.combo * 15;
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 10);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + 7);
+        this._spawnToast(x, y - 52, this.state.lastJudge, '#3df5ff', 0.95);
+      } else if (bestIdx !== -1 && bestDist <= R.goodWindow) {
+        this.state.hitNotes.add(bestIdx);
+        this.state.hitCount += 1;
         this.state.combo += 1;
         this.state.lastJudge = `GOOD x${this.state.combo}`;
         this.state.judgeColor = '#2ae8c8';
         this.state.judgeTimer = 0.85;
         this.state.score += SCORE.rhythmGood;
-        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 14);
-        this.state.trayProgress = Math.min(100, this.state.trayProgress + 3.5);
-        this._spawnToast(x, y - 50, this.state.lastJudge, '#2ae8c8', 0.85);
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 13);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + 4);
+        this._spawnToast(x, y - 52, this.state.lastJudge, '#2ae8c8', 0.85);
       } else {
+        this.state.missCount += 1;
         this.state.combo = 0;
         this.state.lastJudge = 'OFF-BEAT';
         this.state.judgeColor = '#ff5286';
         this.state.judgeTimer = 0.75;
-        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 19);
-        this._spawnToast(x, y - 50, 'OFF-BEAT (+SURGE)', '#ff5286', 0.85);
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 18);
+        this._spawnToast(x, y - 52, 'OFF-BEAT (+SURGE)', '#ff5286', 0.85);
       }
     }
 
