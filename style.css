@@ -1,13 +1,13 @@
 :root {
-  --bg-abyss: #04131a;
-  --bg-deep: #07222d;
-  --panel-bg: rgba(7, 30, 39, 0.88);
-  --brass: #d4a259;
-  --brass-soft: rgba(212, 162, 89, 0.32);
-  --teal-glow: #4de8d1;
-  --coral-accent: #ff6b7a;
-  --text-main: #e6f4f1;
-  --text-muted: #8ab1b8;
+  --bg-abyss: #03091c;
+  --bg-deep: #071940;
+  --panel-bg: rgba(7, 20, 52, 0.86);
+  --brass: #58b8ff;
+  --brass-soft: rgba(61, 245, 255, 0.30);
+  --teal-glow: #2ae8c8;
+  --coral-accent: #b06cff;
+  --text-main: #eaf9ff;
+  --text-muted: #8ab4da;
   --font-ui: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: "Consolas", "SFMono-Regular", Menlo, monospace;
 }
