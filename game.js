@@ -46,6 +46,18 @@
         flashAlpha: 0,
         flashColor: 'rgba(255, 79, 94, ALPHA)',
         soundMuted: false,
+
+        // Rhythm-based autoclave state
+        bpm: CA.CONFIG.RHYTHM.baseBpm,
+        beatPhase: 0,        // 0..1 continuous cycle
+        beatIndex: 0,
+        lastJudge: '',
+        judgeTimer: 0,
+        judgeColor: '#3df5ff',
+        combo: 0,
+        chamberPressure: 48, // Starts safely inside [30, 80]
+        trayProgress: 0,     // 0..100% sealed tray sterilization
+        dangerTimer: 0,
       };
 
       this._seedBubbles();
@@ -105,6 +117,17 @@
       this.state.particles = [];
       this.state.toasts = [];
       this.state.flashAlpha = 0;
+
+      // Reset rhythm & sterilization telemetry for this chamber
+      this.state.bpm = CA.CONFIG.RHYTHM.baseBpm + safeIndex * CA.CONFIG.RHYTHM.bpmStepPerLevel;
+      this.state.beatPhase = 0;
+      this.state.beatIndex = 0;
+      this.state.lastJudge = '';
+      this.state.judgeTimer = 0;
+      this.state.combo = 0;
+      this.state.chamberPressure = 48;
+      this.state.trayProgress = 0;
+      this.state.dangerTimer = 0;
 
       if (typeof def.onStart === 'function') {
         def.onStart(this.state);
@@ -231,6 +254,7 @@
       this._updatePlayer(dt);
       this._updateWalls(dt);
       this._updateValves(dt);
+      this._updateRhythmAndTray(dt);
       this._updateCorals(dt);
       this._updatePulses(dt);
       this._updateVents(dt, true);
@@ -379,6 +403,93 @@
       }
     }
 
+    _updateRhythmAndTray(dt) {
+      const R = CA.CONFIG.RHYTHM;
+      const beatsPerSec = this.state.bpm / 60;
+      const prevPhase = this.state.beatPhase;
+      this.state.beatPhase = (prevPhase + dt * beatsPerSec) % 1;
+      if (this.state.beatPhase < prevPhase) {
+        this.state.beatIndex += 1;
+      }
+
+      if (this.state.judgeTimer > 0) {
+        this.state.judgeTimer = Math.max(0, this.state.judgeTimer - dt);
+      }
+
+      // Natural chamber pressure decay minus average open valve contribution
+      const openValves = this.state.valves.reduce((sum, v) => sum + v.pressure, 0);
+      const netRate = openValves * 3.8 - R.naturalBleedRate;
+      this.state.chamberPressure = Math.max(0, Math.min(100, this.state.chamberPressure + netRate * dt));
+
+      const p = this.state.chamberPressure;
+      const inSafeZone = p >= R.minSafePressure && p <= R.maxSafePressure;
+
+      if (inSafeZone) {
+        this.state.dangerTimer = Math.max(0, this.state.dangerTimer - dt * 1.5);
+        const comboBonus = 1 + Math.min(0.6, this.state.combo * 0.08);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + R.trayRateInZone * comboBonus * dt);
+      } else {
+        this.state.dangerTimer += dt;
+        if (p >= R.criticalPressure) {
+          this.state.failReason = 'CRITICAL OVERPRESSURE! Autoclave seal ruptured.';
+          this.state.mode = STATES.GAME_OVER;
+          this.sound.playHit();
+          this._updateStatusBar();
+          return;
+        }
+        if (this.state.dangerTimer >= 2.2) {
+          this.state.dangerTimer = 0;
+          this._damagePlayer(
+            p < R.minSafePressure
+              ? 'Pressure dropped below minimum control limit.'
+              : 'Pressure exceeded maximum safe limit.'
+          );
+        }
+      }
+
+      // Win condition: Sealed tray reaches 100% sterilization
+      if (this.state.trayProgress >= 100) {
+        this.state.completedLevels.add(this.state.level.id);
+        this.state.score += SCORE.levelClearBonus + this.state.player.hull * SCORE.hullBonus;
+        this.sound.playLevelComplete();
+        this._spawnBurst(WIDTH * 0.5, 382, 36, COLORS.teal, 230);
+        this.state.mode =
+          this.state.levelIndex >= this.levels.length - 1 ? STATES.VICTORY : STATES.LEVEL_COMPLETE;
+        this._updateStatusBar();
+      }
+    }
+
+    _evaluateRhythmHit(x, y) {
+      const R = CA.CONFIG.RHYTHM;
+      const distToBeat = Math.min(this.state.beatPhase, 1 - this.state.beatPhase);
+      if (distToBeat <= R.perfectWindow) {
+        this.state.combo += 1;
+        this.state.lastJudge = `PERFECT! x${this.state.combo}`;
+        this.state.judgeColor = '#3df5ff';
+        this.state.judgeTimer = 0.9;
+        this.state.score += SCORE.rhythmPerfect;
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 11);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + 6.5);
+        this._spawnToast(x, y - 50, this.state.lastJudge, '#3df5ff', 0.95);
+      } else if (distToBeat <= R.goodWindow) {
+        this.state.combo += 1;
+        this.state.lastJudge = `GOOD x${this.state.combo}`;
+        this.state.judgeColor = '#2ae8c8';
+        this.state.judgeTimer = 0.85;
+        this.state.score += SCORE.rhythmGood;
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 14);
+        this.state.trayProgress = Math.min(100, this.state.trayProgress + 3.5);
+        this._spawnToast(x, y - 50, this.state.lastJudge, '#2ae8c8', 0.85);
+      } else {
+        this.state.combo = 0;
+        this.state.lastJudge = 'OFF-BEAT';
+        this.state.judgeColor = '#ff5286';
+        this.state.judgeTimer = 0.75;
+        this.state.chamberPressure = Math.min(100, this.state.chamberPressure + 19);
+        this._spawnToast(x, y - 50, 'OFF-BEAT (+SURGE)', '#ff5286', 0.85);
+      }
+    }
+
     _toggleValve(v) {
       if (!v) return;
       this._selectValve(v);
@@ -392,6 +503,7 @@
         this.state.score += SCORE.valveOpened;
       }
 
+      this._evaluateRhythmHit(v.x, v.y);
       this._applyValveTarget(v, v.activated);
       this.sound.playValve();
       this._spawnBurst(v.x, v.y, 18, v.activated ? COLORS.teal : COLORS.purple, 150);

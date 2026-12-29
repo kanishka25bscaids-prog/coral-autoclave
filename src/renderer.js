@@ -492,10 +492,10 @@
       this._drawChargedNode(ctx, rightNodeX, cy, 'NODE B', '#2ae8c8', '#58b8ff', time + 1.4, 0.78 + chargeRatio * 0.22);
 
       // 4. Central Autoclave Vessel
-      this._drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio);
+      this._drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio, state);
 
-      // 5. Pressure Information Readout Panel
-      this._drawPressurePanel(ctx, cx, 558, liveBar, targetBar, pressureNorm, state.airlockOpen);
+      // 5. Pressure Information & Sealed Tray Sterilization Panel
+      this._drawPressurePanel(ctx, cx, 562, state);
 
       ctx.restore();
     }
@@ -699,7 +699,7 @@
       ctx.restore();
     }
 
-    _drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio) {
+    _drawCentralAutoclave(ctx, cx, cy, time, pressureNorm, chargeRatio, state) {
       ctx.save();
       ctx.translate(cx, cy);
 
@@ -790,6 +790,25 @@
       ctx.arc(0, 12, 53, 0, Math.PI * 2);
       ctx.stroke();
 
+      // Rhythm Beat Ring shrinking toward the target porthole rim
+      if (state && state.mode === STATES.PLAYING) {
+        const beatR = 53 + (1 - state.beatPhase) * 58;
+        const nearBeat = Math.min(state.beatPhase, 1 - state.beatPhase) <= CA.CONFIG.RHYTHM.perfectWindow;
+        ctx.strokeStyle = nearBeat ? '#3df5ff' : 'rgba(176, 108, 255, 0.72)';
+        ctx.lineWidth = nearBeat ? 5 : 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 12, beatR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Compact rhythm judgment badge
+        if (state.judgeTimer > 0 && state.lastJudge) {
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 14px Consolas, monospace';
+          ctx.fillStyle = state.judgeColor;
+          ctx.fillText(state.lastJudge, 0, 92);
+        }
+      }
+
       // Analog pressure dial mounted above the porthole
       ctx.save();
       ctx.translate(0, -68);
@@ -843,50 +862,89 @@
       ctx.restore();
     }
 
-    _drawPressurePanel(ctx, cx, cy, liveBar, targetBar, pressureNorm, airlockOpen) {
+    _drawPressurePanel(ctx, cx, cy, state) {
       ctx.save();
-      const pw = 368;
-      const ph = 54;
+      const R = CA.CONFIG.RHYTHM;
+      const p = state.chamberPressure !== undefined ? state.chamberPressure : 48;
+      const tray = state.trayProgress !== undefined ? state.trayProgress : 0;
+      const inSafe = p >= R.minSafePressure && p <= R.maxSafePressure;
+      const pw = 420;
+      const ph = 74;
       const px = cx - pw * 0.5;
       const py = cy - ph * 0.5;
 
-      ctx.fillStyle = 'rgba(7, 20, 52, 0.88)';
-      ctx.strokeStyle = airlockOpen ? '#2ae8c8' : '#58b8ff';
+      ctx.fillStyle = 'rgba(7, 20, 52, 0.90)';
+      ctx.strokeStyle = inSafe ? '#2ae8c8' : '#ff5286';
       ctx.lineWidth = 2;
       this._roundRect(ctx, px, py, pw, ph, 10);
       ctx.fill();
       ctx.stroke();
 
-      // Left: numeric pressure readout
+      // Top row: Pressure control bar with MIN/MAX safe limits
+      const barX = px + 14;
+      const barY = py + 24;
+      const barW = pw - 28;
+      const barH = 12;
+
       ctx.textAlign = 'left';
       ctx.font = 'bold 10px Consolas, monospace';
       ctx.fillStyle = '#89b4d9';
-      ctx.fillText('CHAMBER PRESSURE', px + 14, py + 17);
-      ctx.font = 'bold 19px Consolas, monospace';
-      ctx.fillStyle = '#3df5ff';
-      ctx.fillText(`${liveBar.toFixed(2)} / ${targetBar.toFixed(1)} BAR`, px + 14, py + 41);
-
-      // Right: status badge & horizontal pressure bar
-      const barX = px + 204;
-      const barY = py + 28;
-      const barW = 148;
-      const barH = 12;
+      ctx.fillText(`PRESSURE: ${Math.round(p)}%`, barX, py + 16);
 
       ctx.textAlign = 'right';
-      ctx.font = 'bold 10px Consolas, monospace';
-      ctx.fillStyle = airlockOpen ? '#2ae8c8' : '#b06cff';
-      ctx.fillText(airlockOpen ? 'SEAL: READY' : 'SEAL: PRESSURIZED', px + pw - 14, py + 17);
+      ctx.fillStyle = inSafe ? '#2ae8c8' : '#ff5286';
+      ctx.fillText(
+        inSafe ? `SAFE ZONE (${R.minSafePressure}–${R.maxSafePressure}%)` : p < R.minSafePressure ? 'LOW PRESSURE!' : 'OVERPRESSURE!',
+        px + pw - 14,
+        py + 16
+      );
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      // Bar background + highlighted safe zone band
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
       this._roundRect(ctx, barX, barY, barW, barH, 6);
       ctx.fill();
 
-      const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
-      barGrad.addColorStop(0, '#2ae8c8');
-      barGrad.addColorStop(0.55, '#3df5ff');
-      barGrad.addColorStop(1, '#b06cff');
-      ctx.fillStyle = barGrad;
-      this._roundRect(ctx, barX, barY, Math.max(12, barW * pressureNorm), barH, 6);
+      const minX = barX + (R.minSafePressure / 100) * barW;
+      const maxX = barX + (R.maxSafePressure / 100) * barW;
+      ctx.fillStyle = 'rgba(42, 232, 200, 0.24)';
+      ctx.fillRect(minX, barY, maxX - minX, barH);
+
+      // Current pressure fill
+      ctx.fillStyle = inSafe ? '#3df5ff' : '#ff5286';
+      this._roundRect(ctx, barX, barY, Math.max(8, (p / 100) * barW), barH, 6);
+      ctx.fill();
+
+      // MIN / MAX ticks
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(minX, barY - 2);
+      ctx.lineTo(minX, barY + barH + 2);
+      ctx.moveTo(maxX, barY - 2);
+      ctx.lineTo(maxX, barY + barH + 2);
+      ctx.stroke();
+
+      // Bottom row: Sealed Tray Sterilization progress
+      const tBarY = py + 54;
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 10px Consolas, monospace';
+      ctx.fillStyle = '#9be2ff';
+      ctx.fillText(`SEALED TRAY STERILIZATION: ${Math.round(tray)}%`, barX, py + 48);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#b06cff';
+      ctx.fillText(`${state.bpm || R.baseBpm} BPM`, px + pw - 14, py + 48);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      this._roundRect(ctx, barX, tBarY, barW, 10, 5);
+      ctx.fill();
+
+      const tGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      tGrad.addColorStop(0, '#b06cff');
+      tGrad.addColorStop(0.55, '#3df5ff');
+      tGrad.addColorStop(1, '#2ae8c8');
+      ctx.fillStyle = tGrad;
+      this._roundRect(ctx, barX, tBarY, Math.max(6, (tray / 100) * barW), 10, 5);
       ctx.fill();
 
       ctx.restore();

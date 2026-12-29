@@ -44,6 +44,21 @@
       sporeCleared: 100,
       levelClearBonus: 500,
       hullBonus: 150,
+      rhythmPerfect: 120,
+      rhythmGood: 60,
+    },
+
+    // Rhythm & autoclave pressure control limits
+    RHYTHM: {
+      baseBpm: 78,
+      bpmStepPerLevel: 10,
+      perfectWindow: 0.16,
+      goodWindow: 0.30,
+      minSafePressure: 30,   // % minimum control pressure
+      maxSafePressure: 80,   // % maximum safe pressure
+      criticalPressure: 98,  // % overpressure rupture limit
+      naturalBleedRate: 5.5, // % pressure decay per second
+      trayRateInZone: 6.8,   // % sterilization per second while in safe band
     },
 
     // Visual palette (bioluminescent blue, cyan, purple, and turquoise)
